@@ -1,20 +1,25 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { EditorView } from '@codemirror/view';
+import { undo } from '@codemirror/commands';
 import type { Book } from '@/types';
 import { createEmptyLongTermMemoryState } from '@/lib/bookMemory';
 import { narrationModeIds, narrationModes } from '@/lib/narrationModes';
+import { setupEditorGeometry } from '@/lib/editor/testDom';
 
-const mocks = vi.hoisted(() => ({ fetcher: vi.fn(), input: vi.fn() }));
+const mocks = vi.hoisted(() => ({ fetcher: vi.fn(), input: vi.fn(), showAlert: vi.fn() }));
 vi.mock('@/components/FetcherProvider', () => ({ useFetcher: () => ({ fetcher: mocks.fetcher }) }));
+vi.mock('@/components/AlertBox', () => ({ useAlert: () => ({ showAlert: mocks.showAlert }) }));
 vi.mock('react-resizable-panels', () => ({ Panel: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 import useInputPanel from './useInputPanel';
 
+setupEditorGeometry();
 const book: Book = { bookId: 'b1', templateId: 't1', name: 'Book', draftOutline: 'Existing direction',
   storySegments: [], segmentSummaries: [], chapters: [], longTermMemory: createEmptyLongTermMemoryState() };
 const draftCalls = () => mocks.fetcher.mock.calls.filter(([url]) => url.endsWith('/draft'));
 const autocompleteCalls = () => mocks.fetcher.mock.calls.filter(([url]) => url === '/api/ai/autocomplete');
+const available = { isAdmin: false, autocomplete: { available: true, model: { service: 'openAi', model: 'test-chat' } } };
 
 function Harness({ currentBook = book, modeDisabled = false, disabled = false, ready = true }: {
   currentBook?: Book; modeDisabled?: boolean; disabled?: boolean; ready?: boolean;
@@ -23,194 +28,176 @@ function Harness({ currentBook = book, modeDisabled = false, disabled = false, r
   return <>{panel.element}<button onClick={() => mocks.input(panel.getUserInput())}>Read input</button>
     <button onClick={() => void panel.flushDraft()}>Save draft</button></>;
 }
-beforeEach(() => { vi.clearAllMocks(); mocks.fetcher.mockResolvedValue({}); });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
-
-it('shows four compact toggles and no idea generator or visible mode label', () => {
-  render(<Harness />);
-  const group = screen.getByRole('group', { name: 'Writing mode' });
-  expect(within(group).getAllByRole('button')).toHaveLength(4);
-  expect(screen.getByRole('button', { name: 'Full outline' }).getAttribute('aria-pressed')).toBe('true');
-  expect(screen.queryByRole('combobox')).toBeNull();
-  expect(screen.queryByText('Writing mode')).toBeNull();
-  expect(screen.queryByPlaceholderText('Outline idea (optional)')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Generate' })).toBeNull();
-});
-
-it('switches every mode without clearing text or generating and saves direction only', async () => {
-  const user = userEvent.setup();
-  render(<Harness />);
-  const direction = screen.getByRole('textbox', { name: 'Segment direction' });
-  await user.clear(direction);
-  await user.type(direction, 'Confrontation, argument, forgiveness');
-  for (const mode of narrationModeIds) {
-    await user.click(screen.getByRole('button', { name: narrationModes[mode].label }));
-    expect(within(screen.getByRole('group')).getAllByRole('button', { pressed: true })).toHaveLength(1);
-    expect((direction as HTMLTextAreaElement).value).toBe('Confrontation, argument, forgiveness');
-    expect(direction.getAttribute('placeholder')).toContain(narrationModes[mode].placeholder);
-    await user.click(screen.getByRole('button', { name: 'Read input' }));
-    expect(mocks.input).toHaveBeenLastCalledWith({ input1: 'Confrontation, argument, forgiveness', narrationMode: mode });
-  }
-  await user.click(screen.getByRole('button', { name: 'Save draft' }));
-  await waitFor(() => expect(draftCalls().length).toBeGreaterThan(0));
-  expect(autocompleteCalls()).toHaveLength(0);
-  for (const [url, options] of draftCalls()) {
-    expect(url).toBe('/api/books/b1/draft');
-    expect(JSON.parse(options.body)).toEqual({ draftOutline: 'Confrontation, argument, forgiveness' });
-  }
-});
-
-it('resets to Full outline when opening another book and reopening the original', async () => {
-  const user = userEvent.setup();
-  const view = render(<Harness />);
-  await user.click(screen.getByRole('button', { name: 'Start only' }));
-  view.rerender(<Harness currentBook={{ ...book, bookId: 'b2', draftOutline: 'Other draft' }} />);
-  expect(screen.getByRole('button', { name: 'Full outline' }).getAttribute('aria-pressed')).toBe('true');
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Other draft');
-  view.rerender(<Harness />);
-  expect(screen.getByRole('button', { name: 'Full outline' }).getAttribute('aria-pressed')).toBe('true');
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Existing direction');
-});
-
-it.each([{ modeDisabled: true }, { disabled: true }, { ready: false }])('locks mode selection for %j', props => {
-  render(<Harness {...props} />);
-  for (const button of within(screen.getByRole('group')).getAllByRole('button')) {
-    expect((button as HTMLButtonElement).disabled).toBe(true);
-  }
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(props.disabled === true);
-});
-
-it('supports keyboard selection and tooltip guidance on hover and focus', async () => {
-  const user = userEvent.setup();
-  render(<Harness />);
-  await user.tab();
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Full outline' }));
-  expect((await screen.findByRole('tooltip')).textContent).toBe(narrationModes.outline.description);
-  await user.tab();
-  await user.keyboard('{Enter}');
-  expect(screen.getByRole('button', { name: narrationModes.startEnd.label }).getAttribute('aria-pressed')).toBe('true');
-  await user.tab();
-  await user.keyboard(' ');
-  expect(screen.getByRole('button', { name: 'Start only' }).getAttribute('aria-pressed')).toBe('true');
-  await user.hover(screen.getByRole('button', { name: 'Events' }));
-  expect(screen.getAllByRole('tooltip').some(t => t.textContent === narrationModes.events.description)).toBe(true);
-});
-
-it('debounces changes and flushes pending draft saves immediately', async () => {
-  vi.useFakeTimers();
-  render(<Harness />);
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'First draft' } });
-  await act(async () => { await vi.advanceTimersByTimeAsync(499); });
-  expect(draftCalls()).toHaveLength(0);
-  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-  expect(draftCalls()).toHaveLength(1);
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Before sign-in' } });
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save draft' })); });
-  expect(draftCalls()).toHaveLength(2);
-  expect(JSON.parse(draftCalls()[1][1].body)).toEqual({ draftOutline: 'Before sign-in' });
-  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
-  expect(draftCalls()).toHaveLength(2);
-});
-
+beforeEach(() => { vi.useFakeTimers(); vi.clearAllMocks(); mocks.fetcher.mockResolvedValue({}); });
+afterEach(async () => { cleanup(); await act(async () => {}); vi.restoreAllMocks(); vi.useRealTimers(); });
+const editor = () => EditorView.findFromDOM(screen.getByRole('textbox', { name: 'Segment direction' }))!;
+function edit(value: string, head = value.length) {
+  const view = editor();
+  act(() => {
+    view.focus();
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value }, selection: { anchor: head }, userEvent: 'input.type' });
+  });
+}
+async function advance(ms = 500) { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); }
 async function openAutocomplete(complete: () => unknown = () => ({ suffix: ' and heads for the station.' })) {
-  vi.useFakeTimers();
-  mocks.fetcher.mockImplementation(async (url) => {
-    if (url === '/api/viewer') return { autocomplete: { available: true, model: { service: 'openAi', model: 'test-chat' } } };
+  mocks.fetcher.mockImplementation(async url => {
+    if (url === '/api/viewer') return available;
     if (url === '/api/ai/autocomplete') return complete();
     return {};
   });
-  const view = render(<Harness />);
+  const rendered = render(<Harness />);
   await act(async () => {});
-  const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Segment direction' });
-  act(() => field.focus());
-  return { ...view, field };
+  act(() => editor().focus());
+  return rendered;
 }
 
-async function advance(ms = 750) {
-  await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-}
-
-it('debounces edits, previews the suffix, and saves the exact text only after Tab accepts', async () => {
-  const { field } = await openAutocomplete();
-  const draft = 'Mara packs a bag';
-  await advance();
+it('shows four compact writing modes and restores the draft without generating', () => {
+  render(<Harness />);
+  expect(within(screen.getByRole('group', { name: 'Writing mode' })).getAllByRole('button')).toHaveLength(4);
+  expect(screen.getByRole('button', { name: 'Full outline' }).getAttribute('aria-pressed')).toBe('true');
+  expect(editor().state.doc.toString()).toBe('Existing direction');
+  expect(screen.queryByRole('button', { name: 'Generate' })).toBeNull();
   expect(autocompleteCalls()).toHaveLength(0);
-  fireEvent.change(field, { target: { value: 'Mara packs a' } });
-  await advance(700);
-  fireEvent.change(field, { target: { value: draft } });
-  await advance(749);
+});
+
+it('switches every mode without clearing text, updates placeholders, and saves direction only', async () => {
+  render(<Harness />);
+  edit('Confrontation, argument, forgiveness');
+  for (const mode of narrationModeIds) {
+    fireEvent.click(screen.getByRole('button', { name: narrationModes[mode].label }));
+    expect(editor().state.doc.toString()).toBe('Confrontation, argument, forgiveness');
+    expect(editor().contentDOM.getAttribute('aria-placeholder')).toContain(narrationModes[mode].placeholder);
+    fireEvent.click(screen.getByRole('button', { name: 'Read input' }));
+    expect(mocks.input).toHaveBeenLastCalledWith({ input1: 'Confrontation, argument, forgiveness', narrationMode: mode });
+  }
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save draft' })); });
+  expect(draftCalls()).toHaveLength(1);
+  expect(JSON.parse(draftCalls()[0][1].body)).toEqual({ draftOutline: 'Confrontation, argument, forgiveness' });
+  expect(autocompleteCalls()).toHaveLength(0);
+});
+
+it('keeps a pending save attached to its original book when switching books', async () => {
+  const rendered = render(<Harness />);
+  fireEvent.click(screen.getByRole('button', { name: 'Start only' }));
+  edit('Original book edit');
+  rendered.rerender(<Harness currentBook={{ ...book, bookId: 'b2', draftOutline: 'Other draft' }} />);
+  await act(async () => {});
+  expect(editor().state.doc.toString()).toBe('Other draft');
+  expect(screen.getByRole('button', { name: 'Full outline' }).getAttribute('aria-pressed')).toBe('true');
+  expect(draftCalls()[0][0]).toBe('/api/books/b1/draft');
+  expect(JSON.parse(draftCalls()[0][1].body)).toEqual({ draftOutline: 'Original book edit' });
+  edit('Other book edit');
+  await advance();
+  expect(draftCalls()[1][0]).toBe('/api/books/b2/draft');
+  expect(JSON.parse(draftCalls()[1][1].body)).toEqual({ draftOutline: 'Other book edit' });
+});
+
+it('restores only once when ready and leaves local edits intact across server updates', () => {
+  const rendered = render(<Harness ready={false} />);
+  expect(editor().state.doc.toString()).toBe('');
+  rendered.rerender(<Harness />);
+  expect(editor().state.doc.toString()).toBe('Existing direction');
+  edit('Local draft');
+  rendered.rerender(<Harness currentBook={{ ...book, draftOutline: 'Older server draft' }} />);
+  expect(editor().state.doc.toString()).toBe('Local draft');
+});
+
+it.each([{ modeDisabled: true }, { disabled: true }, { ready: false }])('preserves editing and mode locks for %j', props => {
+  render(<Harness {...props} />);
+  for (const button of within(screen.getByRole('group')).getAllByRole('button')) expect((button as HTMLButtonElement).disabled).toBe(true);
+  expect(editor().contentDOM.getAttribute('contenteditable')).toBe(props.disabled ? 'false' : 'true');
+});
+
+it('debounces saves and flushes the current text immediately for sign-in handoff', async () => {
+  render(<Harness />);
+  edit('First draft');
+  await advance(499);
+  expect(draftCalls()).toHaveLength(0);
+  await advance(1);
+  expect(draftCalls()).toHaveLength(1);
+  edit('Before sign-in');
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save draft' })); });
+  expect(JSON.parse(draftCalls()[1][1].body)).toEqual({ draftOutline: 'Before sign-in' });
+  await advance();
+  expect(draftCalls()).toHaveLength(2);
+});
+
+it('shows real inline ghost text, accepts with Tab, and saves only accepted content', async () => {
+  await openAutocomplete();
+  const draft = 'Mara packs a bag for her trip';
+  edit(draft);
+  await advance(499);
   expect(autocompleteCalls()).toHaveLength(0);
   await advance(1);
-  expect(JSON.parse(autocompleteCalls()[0][1].body)).toEqual({
-    bookId: 'b1', draftTail: draft,
-  });
-  expect(screen.getByRole('status').textContent).toContain('and heads for the station.');
-  expect(field.value).toBe(draft);
-  expect(JSON.parse(draftCalls().at(-1)![1].body)).toEqual({ draftOutline: draft });
-  expect(fireEvent.keyDown(field, { key: 'Tab' })).toBe(false);
-  const accepted = draft + ' and heads for the station.';
-  expect(field.value).toBe(accepted);
-  expect(field.selectionStart).toBe(accepted.length);
-  expect(fireEvent.keyDown(field, { key: 'Tab' })).toBe(true);
-  await advance(2_000);
+  expect(JSON.parse(autocompleteCalls()[0][1].body)).toEqual({ bookId: 'b1', before: draft, after: '' });
+  expect(editor().dom.querySelector('.cm-ghost')?.textContent).toBe(' and heads for the station.');
+  expect(editor().state.doc.toString()).toBe(draft);
+  expect(JSON.parse(draftCalls()[0][1].body)).toEqual({ draftOutline: draft });
+  fireEvent.keyDown(editor().contentDOM, { key: 'Tab', code: 'Tab', keyCode: 9 });
+  expect(editor().state.doc.toString()).toBe(draft + ' and heads for the station.');
+  await advance();
+  expect(JSON.parse(draftCalls()[1][1].body)).toEqual({ draftOutline: draft + ' and heads for the station.' });
   expect(autocompleteCalls()).toHaveLength(1);
-  expect(JSON.parse(draftCalls().at(-1)![1].body)).toEqual({ draftOutline: accepted });
+  act(() => { undo(editor()); });
+  expect(editor().state.doc.toString()).toBe(draft);
 });
 
-it('waits for composition and discards a late response after the caret moves', async () => {
-  let finish: (value: { suffix: string }) => void = () => {};
-  const { field } = await openAutocomplete(() => new Promise(resolve => { finish = resolve; }));
-  fireEvent.compositionStart(field);
-  fireEvent.change(field, { target: { value: 'Mara finds a letter' } });
+it('supports manual requests, partial acceptance, Escape, and ghost clicks', async () => {
+  await openAutocomplete();
+  edit('Mara');
   await advance();
   expect(autocompleteCalls()).toHaveLength(0);
-  fireEvent.compositionEnd(field);
-  await advance();
-  expect(autocompleteCalls()).toHaveLength(1);
-  field.setSelectionRange(1, 1);
-  fireEvent.select(field);
-  expect(autocompleteCalls()[0][1].signal.aborted).toBe(true);
-  await act(async () => finish({ suffix: ' that she recognizes.' }));
-  expect(screen.getByRole('status').textContent).toBe('');
+  fireEvent.keyDown(editor().contentDOM, { key: '\\', code: 'Backslash', altKey: true, keyCode: 220 });
+  await advance(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Word' }));
+  expect(editor().state.doc.toString()).toBe('Mara and');
+  fireEvent.keyDown(editor().contentDOM, { key: 'Escape', code: 'Escape', keyCode: 27 });
+  expect(editor().dom.querySelector('.cm-ghost')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Suggest' }));
+  await advance(0);
+  fireEvent.click(editor().dom.querySelector('.cm-ghost')!);
+  expect(editor().state.doc.toString()).toBe('Mara and and heads for the station.');
 });
 
-it('sends only the textarea text for the owned book and supports Escape and button acceptance', async () => {
-  const { field } = await openAutocomplete();
-  expect(screen.queryByRole('switch', { name: 'Include story context' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Events' }));
-  fireEvent.change(field, { target: { value: 'Mara finds a letter' } });
+it.each(['mode', 'settings', 'actor', 'sign-in', 'disabled', 'unmount'])('cancels pending completion on %s', async reason => {
+  let finish!: (value: { suffix: string }) => void;
+  const rendered = await openAutocomplete(() => new Promise(resolve => { finish = resolve; }));
+  edit('Mara packs a bag for her trip');
   await advance();
-  expect(JSON.parse(autocompleteCalls()[0][1].body)).toEqual({ bookId: 'b1', draftTail: 'Mara finds a letter' });
-  expect(fireEvent.keyDown(field, { key: 'Escape' })).toBe(false);
-  expect(field.value).toBe('Mara finds a letter');
-  expect(screen.queryByRole('button', { name: /Accept suggestion/ })).toBeNull();
-  fireEvent.change(field, { target: { value: 'Mara packs a case' } });
-  await advance();
-  fireEvent.click(screen.getByRole('button', { name: /Accept suggestion/ }));
-  expect(field.value).toBe('Mara packs a case and heads for the station.');
+  const signal = autocompleteCalls()[0][1].signal as AbortSignal;
+  if (reason === 'mode') fireEvent.click(screen.getByRole('button', { name: 'Events' }));
+  if (reason === 'settings') act(() => { window.dispatchEvent(new Event('aistory:settings')); });
+  if (reason === 'actor') act(() => { window.dispatchEvent(new Event('aistory:actor')); });
+  if (reason === 'sign-in') act(() => { window.dispatchEvent(new Event('aistory:before-signin')); });
+  if (reason === 'disabled') rendered.rerender(<Harness disabled />);
+  if (reason === 'unmount') rendered.unmount();
+  expect(signal.aborted).toBe(true);
+  await act(async () => { finish({ suffix: ' stale suggestion' }); });
+  expect(document.querySelector('.cm-ghost')).toBeNull();
+  expect(mocks.showAlert).not.toHaveBeenCalled();
 });
 
-it('shows a wrapped suggestion outside the editor when clipped and returns it inline when it fits', async () => {
-  const suffix = '\nShe hears the door close.';
-  let suffixRect = new DOMRect(12, 60, 160, 20);
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 240, 64));
-  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
-    const rects = this.textContent === suffix ? [suffixRect] : [];
-    return Object.assign(rects, { item: (index: number) => rects[index] ?? null });
-  });
-  const { field, container } = await openAutocomplete(() => ({ suffix }));
-  const draft = 'Mara waits in the hallway.';
-  fireEvent.change(field, { target: { value: draft } });
+it('reports failures at most once a minute and lets the writer request again', async () => {
+  await openAutocomplete(() => { throw new Error('Generation failed. Check your provider.'); });
+  edit('Mara packs a bag for her trip');
   await advance();
+  expect(mocks.showAlert).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Suggest' }));
+  await advance(0);
+  expect(mocks.showAlert).toHaveBeenCalledTimes(1);
+  await advance(60_000);
+  fireEvent.click(screen.getByRole('button', { name: 'Suggest' }));
+  await advance(0);
+  expect(mocks.showAlert).toHaveBeenCalledTimes(2);
+});
 
-  const inline = within(container).getByText(suffix.trim());
-  const fallback = screen.getAllByText(suffix.trim()).find(element => element !== inline);
-  expect(inline.parentElement?.style.visibility).toBe('hidden');
-  expect(fallback?.style.visibility).toBe('visible');
-  expect(field.value).toBe(draft);
-
-  suffixRect = new DOMRect(12, 36, 160, 20);
-  fireEvent.scroll(field);
-  expect(screen.getByText(suffix.trim())).toBe(inline);
-  expect(inline.parentElement?.style.visibility).toBe('');
+it('preserves missing-key guidance and never requests a completion without availability', async () => {
+  mocks.fetcher.mockResolvedValue({ ...available, autocomplete: { ...available.autocomplete, available: false } });
+  render(<Harness />);
+  await act(async () => {});
+  edit('Mara packs a bag for her trip');
+  await advance();
+  expect(autocompleteCalls()).toHaveLength(0);
+  expect(screen.getByRole('button', { name: 'Add your API key' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Suggest' })).toBeNull();
 });

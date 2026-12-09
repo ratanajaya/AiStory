@@ -72,10 +72,18 @@ describe('Together structured output', () => {
     expect(mocks.createTogetherAI).toHaveBeenCalledWith({ apiKey: 'personal-key' });
     expect(mocks.generateText).toHaveBeenCalledWith(expect.objectContaining({
       abortSignal: signal,
-      maxOutputTokens: 128,
+      maxOutputTokens: 80,
       maxRetries: 0,
-      timeout: { totalMs: 5_000 },
+      timeout: { totalMs: 30_000 },
     }));
+  });
+
+  it('reports the finish reason even when the provider returned only reasoning', async () => {
+    mocks.generateText.mockResolvedValueOnce({ text: '', finishReason: 'length' });
+    const onFinish = vi.fn();
+    const endpoint = createConfiguredAiEndpoint({ service: 'together', model: 'test-chat' }, 'personal-key');
+    await expect(endpoint.chatCompletionFull(null, [], autocompleteProfile, { allowEmpty: true, onFinish })).resolves.toBe('');
+    expect(onFinish).toHaveBeenCalledWith({ finishReason: 'length' });
   });
 
   it('uses a JSON-Schema-capable Together model only for object generation', async () => {
