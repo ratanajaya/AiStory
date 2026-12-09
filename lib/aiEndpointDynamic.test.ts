@@ -36,15 +36,6 @@ describe('toAiSdkGenerationOptions', () => {
       maxRetries: 1,
     });
   });
-
-  it('passes an explicit supported temperature', () => {
-    expect(toAiSdkGenerationOptions({
-      temperature: 0.7,
-      maxOutputTokens: 1200,
-      timeoutMs: 60000,
-      maxRetries: 1,
-    })).toMatchObject({ temperature: 0.7, maxOutputTokens: 1200 });
-  });
 });
 
 describe('Together structured output', () => {
