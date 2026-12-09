@@ -54,18 +54,18 @@ describe('streamAiRequest', () => {
     }));
   });
 
-  it('reports the resolved provider and model from streaming headers', async () => {
+  it.each(['together', 'openAi', 'refuseless'])('reports the resolved %s provider and model from streaming headers', async service => {
     const onModel = vi.fn();
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('Generated text', {
       headers: {
-        'X-AI-Service': 'together',
+        'X-AI-Service': service,
         'X-AI-Model': encodeURIComponent('org/model-v2'),
       },
     })));
 
     await streamAiRequest(request, { onChunk: vi.fn(), onModel });
 
-    expect(onModel).toHaveBeenCalledWith({ service: 'together', model: 'org/model-v2' });
+    expect(onModel).toHaveBeenCalledWith({ service, model: 'org/model-v2' });
   });
 
   it('reports unavailable provenance when streaming headers are missing or invalid', async () => {
