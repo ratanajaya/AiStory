@@ -1,5 +1,6 @@
 import type { TtsModelOption, TtsService } from '@/types';
 import _util from '@/utils/_util';
+import { readProviderErrorMessage } from '@/lib/providerError';
 
 export class TtsError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
@@ -48,7 +49,11 @@ export async function fetchTtsModels(service: TtsService, apiKey: string | null 
     headers: { Authorization: `Bearer ${apiKey}` }, cache: 'no-store',
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
   });
-  if (!response.ok) throw Object.assign(new Error('TTS catalog request failed'), { statusCode: response.status });
+  if (!response.ok) {
+    const message = await readProviderErrorMessage(response, apiKey!);
+    if (message) throw new TtsError(message, 502);
+    throw Object.assign(new Error('TTS catalog request failed'), { statusCode: response.status });
+  }
   const data: unknown = await response.json();
   return service === 'openAi' ? normalizeOpenAiTtsModels(data) : normalizeTogetherTtsModels(data);
 }

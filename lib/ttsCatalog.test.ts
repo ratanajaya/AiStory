@@ -25,4 +25,12 @@ describe('TTS catalogs', () => {
     await expect(fetchTtsModels('openAi', 'key')).rejects.toMatchObject({ message: 'TTS catalog request failed', statusCode: 401 });
     expect(fetch).toHaveBeenCalledWith('https://api.openai.com/v1/models', expect.objectContaining({ cache: 'no-store', headers: { Authorization: 'Bearer key' } }));
   });
+  it.each(['openAi', 'together'] as const)('forwards %s catalog error messages with credential redaction', async service => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ error: {
+      message: 'Invalid API key: private-key', stack: 'private stack',
+    } }, { status: 401 })));
+    await expect(fetchTtsModels(service, 'private-key')).rejects.toMatchObject({
+      message: 'Invalid API key: [REDACTED]', status: 502,
+    });
+  });
 });
