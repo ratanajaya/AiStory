@@ -1,5 +1,7 @@
 import type { TtsConfig } from '@/types';
 import { pcmToWav } from '@/lib/ttsPcm';
+import { TtsError } from '@/lib/ttsCatalog';
+import { readProviderErrorMessage } from '@/lib/providerError';
 
 export interface TtsEndpoint {
   generateAudio: (input: string) => Promise<{ audioBuffer: ArrayBuffer; contentType: string }>;
@@ -15,7 +17,11 @@ export function getDynamicTtsEndpoint(config: TtsConfig, apiKey: string, signal?
           ...(openAi ? { response_format: 'pcm' } : { response_format: 'mp3', sample_rate: 48000, stream: false }) }),
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(120_000)]) : AbortSignal.timeout(120_000),
       });
-      if (!response.ok) throw Object.assign(new Error('TTS provider rejected the request'), { statusCode: response.status });
+      if (!response.ok) {
+        const message = await readProviderErrorMessage(response, apiKey);
+        if (message) throw new TtsError(message, 502);
+        throw Object.assign(new Error('TTS provider rejected the request'), { statusCode: response.status });
+      }
       const buffer = await response.arrayBuffer();
       if (!buffer.byteLength) throw new Error('TTS provider returned empty audio');
       const upstreamType = response.headers.get('content-type');
