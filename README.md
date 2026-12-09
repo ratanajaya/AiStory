@@ -94,7 +94,9 @@ POST /api/ai
 
 **UI:** Tailwind CSS 4 · react-resizable-panels · react-markdown
 
-**Storage:** Google Cloud Storage (template images) · shortid (ID generation)
+**Storage:** Google Cloud Storage (template images and released audio) · shortid (ID generation)
+
+Template images and released audio use the same `GCS_BUCKET_NAME`, with `GCS_PROJECT_ID` and `GCS_CREDENTIALS` for access. Images are stored under `template-images/`; release audio is stored under `releases/<attemptId>/<partIndex>`. Run `npm run setup:releases` to provision release indexes and `npm run cleanup:releases` to remove expired abandoned or superseded release audio.
 
 **Tooling:** Vitest · ESLint 9 · Vercel Analytics
 
