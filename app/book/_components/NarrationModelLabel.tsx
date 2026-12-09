@@ -1,4 +1,5 @@
 import type { LlmConfig } from '@/types';
+import _constant from '@/utils/_constant';
 
 export default function NarrationModelLabel({
   model,
@@ -9,7 +10,7 @@ export default function NarrationModelLabel({
 }) {
   if (!model) return null;
 
-  const provider = model.service === 'openAi' ? 'OpenAI' : 'Together AI';
+  const provider = _constant.llmServices[model.service].label;
   return (
     <span
       className={prominent

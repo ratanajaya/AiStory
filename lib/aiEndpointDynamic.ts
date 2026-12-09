@@ -14,6 +14,7 @@ export interface AiEndpoint {
   chatCompletionFull: (systemMsg: string | null, messages: unknown[], profile: GenerationProfile, options?: {
     abortSignal?: AbortSignal;
     allowEmpty?: boolean;
+    onFinish?: (result: { finishReason: string }) => void;
   }) => Promise<string>;
   chatStream: (systemMsg: string | null, userMsg: string, profile: GenerationProfile, onReceiveChunk: (content: string) => void) => Promise<void>;
   chatStreamFull: (systemMsg: string | null, messages: unknown[], profile: GenerationProfile, onReceiveChunk: (content: string) => void) => Promise<void>;
@@ -162,7 +163,7 @@ const createAiSdkEndpoint = (model: LanguageModel, structuredOutputModel: Langua
   const chatCompletionFull: AiEndpoint['chatCompletionFull'] = async (systemMsg, messages, profile, options) => {
     const systemPrompt: ModelMessage[] = systemMsg ? [{ role: 'system', content: systemMsg }] : [];
 
-    const { text } = await generateText({
+    const { text, finishReason } = await generateText({
       model,
       messages: [
         ...systemPrompt,
@@ -172,6 +173,7 @@ const createAiSdkEndpoint = (model: LanguageModel, structuredOutputModel: Langua
       ...(options?.abortSignal ? { abortSignal: options.abortSignal } : {}),
     });
 
+    options?.onFinish?.({ finishReason });
     if (!options?.allowEmpty && !text?.trim()) {
       throw new Error('LLM returned no content (empty response)');
     }

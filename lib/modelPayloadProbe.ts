@@ -4,6 +4,7 @@ import { getDefaultModelPayload } from '@/lib/modelPayload';
 import type { ApiKeyConfig, LlmConfig, ModelPayloadShape, ModelPayloads } from '@/types';
 import _constant from '@/utils/_constant';
 import _util from '@/utils/_util';
+import { AutocompleteGenerationError, generateAutocomplete } from '@/lib/autocompleteGeneration';
 
 const probeProfile = { temperature: 0.7, maxOutputTokens: 256, timeoutMs: 15_000, maxRetries: 0 };
 
@@ -56,13 +57,18 @@ function nextModelPayload(model: LlmConfig, shape: ModelPayloadShape, error: unk
   }
 }
 
-async function probeModel(model: LlmConfig, key: string, signal: AbortSignal) {
-  let shape = getDefaultModelPayload(model);
+async function probeModel(model: LlmConfig, key: string, signal: AbortSignal, slot: 'story' | 'autocomplete', verifiedShape?: ModelPayloadShape) {
+  let shape = verifiedShape ?? getDefaultModelPayload(model);
   for (let attempt = 0; attempt < 3; attempt++) {
     signal.throwIfAborted();
     try {
       const endpoint = createConfiguredAiEndpoint(model, key, false, shape);
-      await endpoint.chatCompletionFull('This is a model check.', [{ role: 'user', content: 'Reply with OK.' }], probeProfile, { abortSignal: signal });
+      if (slot === 'autocomplete') {
+        const suffix = await generateAutocomplete(endpoint, shape, 'Mara opens the old wooden door and ', '', signal);
+        if (!suffix) throw new AutocompleteGenerationError('no_suggestion');
+      } else {
+        await endpoint.chatCompletionFull('This is a model check.', [{ role: 'user', content: 'Reply with OK.' }], probeProfile, { abortSignal: signal });
+      }
       signal.throwIfAborted();
       return shape;
     } catch (error) {
@@ -93,18 +99,16 @@ export async function checkModelPayloads(
     return { ok: false, status: 400, message: `Set the ${provider} API key to test the ${missing.label.toLowerCase()} model.` };
   }
 
-  const deadline = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
   const payloads: ModelPayloads = {};
   for (const { slot, label, model, key } of requests) {
-    if (payloads.story?.service === model.service && payloads.story.model === model.model) {
-      payloads[slot] = payloads.story;
-      continue;
-    }
     try {
-      payloads[slot] = { ...model, shape: await probeModel(model, key, deadline) };
+      const verifiedShape = payloads.story?.service === model.service && payloads.story.model === model.model ? payloads.story.shape : undefined;
+      payloads[slot] = { ...model, shape: await probeModel(model, key, deadline, slot, verifiedShape) };
     } catch (error) {
       const status = APICallError.isInstance(error) ? error.statusCode : undefined;
-      const detail = deadline.aborted || (error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name))
+      const detail = error instanceof AutocompleteGenerationError ? error.message
+        : deadline.aborted || (error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name))
         ? 'The request timed out or was canceled.'
         : status === 401 || status === 403 || status === 404
           ? 'Check the API key and access to this model.'

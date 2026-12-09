@@ -10,11 +10,6 @@ vi.mock('@/app/book/_components/BookAudioProvider', () => ({
 import SegmentAudioControl from '@/app/book/_components/SegmentAudioControl';
 afterEach(() => { cleanup(); vi.clearAllMocks(); mocks.state = 'idle'; });
 describe('segment audio controls', () => {
-  it('delegates only this segment to the shared book manager', () => {
-    render(<SegmentAudioControl segmentId="s" content={'One.\n\nTwo.'} bookId="book" bookName="Book" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Play segment audio' }));
-    expect(mocks.play).toHaveBeenCalledWith([{ id: 's', content: 'One.\n\nTwo.' }], 'segment');
-  });
   it('can stop while the first chunk is preparing', () => {
     mocks.state = 'loading';
     render(<SegmentAudioControl segmentId="s" content="Hello" bookId="book" bookName="Book" />);

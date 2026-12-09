@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { requestTtsAudio, formatAudioTime } from '@/lib/ttsAudioClient';
+import { requestTtsAudio } from '@/lib/ttsAudioClient';
 import { DEFAULT_TTS_CONFIG } from '@/lib/ttsConfig';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -20,5 +20,4 @@ describe('binary audio client', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ error: { message: 'Trial exhausted' } }, { status: 429 })));
     await expect(requestTtsAudio('Hi', DEFAULT_TTS_CONFIG)).rejects.toMatchObject({ message: 'Trial exhausted', statusCode: 429 });
   });
-  it('formats elapsed time', () => { expect(formatAudioTime(125.9)).toBe('2:05'); expect(formatAudioTime(-5)).toBe('0:00'); });
 });

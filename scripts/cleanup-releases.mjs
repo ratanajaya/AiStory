@@ -14,8 +14,8 @@ try {
       if (!held.matchedCount) continue;
       for (const file of attempt.files) {
         if (await db.collection('releasedBooks').findOne({ 'segments.audio.objectKey': file.objectKey })) throw new Error('Active audio reference');
-        if (!process.env.GCS_RELEASE_BUCKET_NAME || !/^releases\/[a-f0-9-]+\/\d+$/.test(file.objectKey)) throw new Error('Invalid audio storage');
-        await storage.bucket(process.env.GCS_RELEASE_BUCKET_NAME).file(file.objectKey).delete({ ignoreNotFound: true });
+        if (!process.env.GCS_BUCKET_NAME || !/^releases\/[a-f0-9-]+\/\d+$/.test(file.objectKey)) throw new Error('Invalid audio storage');
+        await storage.bucket(process.env.GCS_BUCKET_NAME).file(file.objectKey).delete({ ignoreNotFound: true });
       }
       await db.collection('releaseAttempts').deleteOne({ attemptId: attempt.attemptId, state: 'cleaning' });
     } catch { failed++; console.error('Release cleanup attempt failed'); }

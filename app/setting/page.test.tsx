@@ -57,11 +57,13 @@ it.each(views.flatMap(view => providers.map(provider => ({ ...view, ...provider 
     {endpoint === '/api/settings' ? <SettingPage /> : <Sidebar isOpen onClose={() => {}} onOpenAiApiLogs={() => {}} />}
   </AiModelCatalogProvider>);
 
-  const provider = await screen.findByRole('combobox', { name: 'Provider' });
-  await user.selectOptions(provider, service);
-  const model = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Model' });
+  const model = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Model' });
+  expect(screen.queryByRole('combobox', { name: 'Provider' })).toBeNull();
   const selectedLlm = service === 'refuseless' ? storyModel : { service, model: _constant.defaultSelectedLlm.model };
-  await waitFor(() => expect(model.value).toBe(selectedLlm.model));
+  const optionValue = JSON.stringify([service, selectedLlm.model]);
+  await waitFor(() => expect(Array.from(model.options).some(option => option.value === optionValue)).toBe(true));
+  await user.selectOptions(model, optionValue);
+  expect(model.value).toBe(optionValue);
 
   const input = screen.getByLabelText<HTMLInputElement>(label, { exact: true });
   await waitFor(() => expect(input.disabled).toBe(false));

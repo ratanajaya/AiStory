@@ -108,13 +108,6 @@ export function Sidebar({
     : null;
   const models = catalog?.models ?? emptyModels;
   const modelLoading = catalog?.loading ?? false;
-  const modelLoadError = catalog?.error ?? null;
-
-  useEffect(() => {
-    if (isSupportedService && selectedService !== 'openAi' && !selectedModel && models.length > 0) {
-      setSelectedModel(models[0].id);
-    }
-  }, [isSupportedService, selectedService, selectedModel, models]);
 
   // Close sidebar when clicking outside
   useEffect(() => {
@@ -132,11 +125,6 @@ export function Sidebar({
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [isOpen, onClose]);
-
-  const handleServiceChange = (service: string) => {
-    setSelectedService(service);
-    setSelectedModel(service === "openAi" ? _constant.defaultSelectedLlm.model : "");
-  };
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -270,16 +258,10 @@ export function Sidebar({
               selectedService={selectedService}
               selectedModel={selectedModel}
               apiKey={keys.draft}
-              onServiceChange={(service) =>
-                handleServiceChange(service)
-              }
-              onModelChange={setSelectedModel}
+              onModelChange={({ service, model }) => { setSelectedService(service); setSelectedModel(model); }}
               onApiKeyChange={keys.updateKey}
               onApiKeyBlur={keys.onKeyBlur}
               keysDisabled={!loaded || savingMode !== null}
-              models={models}
-              modelLoading={modelLoading}
-              modelLoadError={modelLoadError}
               llmError={llmError}
               autocomplete={{ value: autocomplete, onChange: setAutocomplete, modelKeys: keys.modelKeys, inherit: true, disabled: !loaded || savingMode !== null }}
               variant="sidebar"
