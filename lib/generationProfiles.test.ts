@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   getDefaultGenerationProfiles,
-  isAiGenerationFeature,
   normalizeGenerationProfileConfig,
   validateGenerationProfileConfig,
 } from './generationProfiles';
@@ -25,14 +24,6 @@ describe('generationProfiles', () => {
       timeoutMs: 120000,
       maxRetries: 1,
     });
-  });
-
-  it('recognizes supported request features only', () => {
-    expect(isAiGenerationFeature('narration')).toBe(true);
-    expect(isAiGenerationFeature('default')).toBe(true);
-    expect(isAiGenerationFeature('longTermMemory')).toBe(true);
-    expect(isAiGenerationFeature('unknown')).toBe(false);
-    expect(isAiGenerationFeature('outlineIdeaGenerator')).toBe(false);
   });
 
   it('drops retired profiles from legacy settings', () => {

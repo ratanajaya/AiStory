@@ -39,7 +39,7 @@ AiStory is a Next.js 16 App Router app for creating template-driven stories, gro
 - `/api/ai/tts` returns raw audio bytes. Fetch it as a `Blob` through `lib/ttsAudioClient.ts`; preserve its content-type handling and IndexedDB invalidation rules in `lib/ttsIndexedDb.ts`/`lib/ttsConfig.ts`.
 - Use `lib/apiError.ts` for route error envelopes. Validate request bodies early and avoid exposing credentials or provider internals in errors/logs.
 - Resolve generation credentials through `getActorGenerationSettings()` (account fallback uses `getUserSettingWithFallback()`); unset values fall back to the `keyvalues.defaultValue` document.
-- Provider or generation-feature changes must stay synchronized across types, Mongoose schemas, constants/defaults, validators, settings routes/UI, and AI endpoint wiring. Add tests for validators and endpoint behavior.
+- Provider or generation-feature changes must stay synchronized across types, Mongoose schemas, constants/defaults, validators, settings routes/UI, and AI endpoint wiring. Test nontrivial validation and endpoint behavior under the testing guidance below.
 
 ### Data normalization
 
@@ -55,9 +55,11 @@ AiStory is a Next.js 16 App Router app for creating template-driven stories, gro
 
 ## Validation
 
+Do not add tests for the sake of code coverage. Add a test only when the logic is sufficiently complex that the test adds meaningful value, such as catching subtle edge cases, interactions, concurrency issues, or regressions. Avoid tests that merely restate obvious implementation details, constants, trivial getters/setters, or straightforward pass-through logic.
+
 Run the narrowest relevant checks, then broaden for cross-cutting changes:
 
-- `npm test` for utility, validation, stream, endpoint, or client logic; add/update focused Vitest coverage.
+- `npm test` for utility, validation, stream, endpoint, or client logic; add/update focused Vitest tests only when they meet the value threshold above.
 - `npm run lint` for code changes.
 - `npm run build` for routes, auth, middleware, app-router boundaries, or shared contracts.
 

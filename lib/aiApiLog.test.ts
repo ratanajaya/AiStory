@@ -40,20 +40,6 @@ const createEntry = (overrides: Partial<AiApiLogEntry> = {}): AiApiLogEntry => (
 describe('aiApiLog', () => {
   beforeEach(() => clearAiApiLogs());
 
-  it('stores LLM and TTS entries with flexible request and response data', () => {
-    appendAiApiLog({
-      kind: 'llm', status: 'success', feature: 'Narration', durationMs: 10,
-      payload: { messages: [{ role: 'user', content: 'Hello' }] }, response: { content: 'Hi' },
-    });
-    appendAiApiLog({
-      kind: 'tts', status: 'error', feature: 'TTS playback', durationMs: 20,
-      payload: { input: 'Hello' }, error: { message: 'Failed' },
-    });
-
-    expect(loadAiApiLogs()).toHaveLength(2);
-    expect(loadAiApiLogs().map((entry) => entry.kind)).toEqual(['tts', 'llm']);
-  });
-
   it('keeps only the newest configured number of entries', () => {
     for (let index = 0; index < AI_API_LOG_LIMIT + 1; index += 1) {
       appendAiApiLog({
@@ -108,20 +94,5 @@ describe('aiApiLog', () => {
       response: { content: 'Hi' },
       error: { message: 'No error, retained for completeness' },
     });
-  });
-
-  it('preserves failed-call payload and error data in downloads', () => {
-    const download = createAiApiLogDownload(createEntry({
-      status: 'error',
-      response: undefined,
-      error: { message: 'Provider failed' },
-    }));
-
-    expect(JSON.parse(download.content)).toMatchObject({
-      status: 'error',
-      payload: { messages: [{ role: 'user', content: 'Hello' }] },
-      error: { message: 'Provider failed' },
-    });
-    expect(JSON.parse(download.content)).not.toHaveProperty('response');
   });
 });

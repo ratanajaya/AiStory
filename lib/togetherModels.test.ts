@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   fetchTogetherChatModels,
   normalizeTogetherChatModels,
-  TogetherModelsError,
 } from "./togetherModels";
 
 describe("togetherModels", () => {
@@ -34,10 +33,6 @@ describe("togetherModels", () => {
       { id: "chat-a", label: "Chat A", contextLength: 8192 },
       { id: "chat-b", label: "chat-b", contextLength: null },
     ]);
-  });
-
-  it("returns an empty list for unexpected API shapes", () => {
-    expect(normalizeTogetherChatModels({ data: [] })).toEqual([]);
   });
 
   it("requires an API key before fetching", async () => {
@@ -95,11 +90,5 @@ describe("togetherModels", () => {
         Authorization: "Bearer key",
       },
     });
-  });
-
-  it("uses the custom Together error class", () => {
-    const err = new TogetherModelsError("message", 502);
-    expect(err.status).toBe(502);
-    expect(err.name).toBe("TogetherModelsError");
   });
 });

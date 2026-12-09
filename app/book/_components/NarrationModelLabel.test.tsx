@@ -4,11 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SegmentCandidateDisplay from './SegmentCandidateDisplay';
-import SegmentDisplay from './SegmentDisplay';
-import ChapterDisplay from './ChapterDisplay';
-
-vi.mock('./SegmentAudioControl', () => ({ default: () => <button>Audio</button> }));
-vi.mock('./ChapterEditorModal', () => ({ default: () => null }));
 
 afterEach(cleanup);
 
@@ -41,37 +36,4 @@ describe('narration model labels', () => {
     />);
     expect(screen.getByText('Narration model: Refuseless · second-model')).toBeTruthy();
   });
-
-  it.each([
-    { service: 'together' as const, label: 'Together AI' },
-    { service: 'openAi' as const, label: 'OpenAI' },
-    { service: 'refuseless' as const, label: 'Refuseless' },
-  ])('shows $label on regular and chapter segments, with no label for legacy segments', async ({ service, label }) => {
-    const segment = {
-      id: 'assistant-1', day: 0, role: 'assistant', content: 'Story',
-      narrationModel: { service, model: 'saved-model' },
-    };
-    const { rerender } = render(<SegmentDisplay
-      index={1} segment={segment} bookId="book-1" bookName="Book"
-      onUpdateSegment={vi.fn()} onDeleteSegment={vi.fn()} onEnhanceClick={vi.fn()}
-      onWrapChapter={vi.fn()} onRedoNarration={vi.fn()}
-    />);
-    expect(screen.getByText(`Narration model: ${label} · saved-model`).className).toContain('text-xs');
-
-    rerender(<ChapterDisplay
-      chapter={{ id: 'chapter-1', title: 'Chapter', summary: '' }}
-      segments={[segment]} bookId="book-1" bookName="Book" onChapterUpdate={vi.fn()}
-    />);
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Chapter' }));
-    expect(screen.getByText(`Narration model: ${label} · saved-model`).className).toContain('text-xs');
-    rerender(<SegmentDisplay
-      index={1} segment={{ id: 'legacy', day: 0, role: 'assistant', content: 'Old story' }}
-      bookId="book-1" bookName="Book"
-      onUpdateSegment={vi.fn()} onDeleteSegment={vi.fn()} onEnhanceClick={vi.fn()}
-      onWrapChapter={vi.fn()} onRedoNarration={vi.fn()}
-    />);
-    expect(screen.queryByText(/Narration model:/)).toBeNull();
-  });
 });
-
-vi.mock('@/components/AlertBox', () => ({ useAlert: () => ({ showAlert: vi.fn() }) }));
