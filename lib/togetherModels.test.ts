@@ -81,7 +81,7 @@ describe("togetherModels", () => {
   it("returns normalized chat models from a successful fetch", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(
       Response.json([
-        { id: "chat-a", type: "chat", display_name: "Chat A" },
+        { id: "chat-a", type: "chat", display_name: "Chat A", running: false, pricing: { input: 0, output: 0 } },
         { id: "embed-a", type: "embedding" },
       ])
     );
@@ -89,7 +89,7 @@ describe("togetherModels", () => {
     await expect(fetchTogetherChatModels("key", fetchImpl)).resolves.toEqual([
       { id: "chat-a", label: "Chat A", contextLength: null },
     ]);
-    expect(fetchImpl).toHaveBeenCalledWith("https://api.together.xyz/v1/models", {
+    expect(fetchImpl).toHaveBeenCalledWith("https://api.together.xyz/v1/models?serverless=true", {
       method: "GET",
       headers: {
         Authorization: "Bearer key",

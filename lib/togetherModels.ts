@@ -1,7 +1,7 @@
 import type { AiModelOption } from "@/types";
 import _util from "@/utils/_util";
 
-const TOGETHER_MODELS_URL = "https://api.together.xyz/v1/models";
+export const TOGETHER_SERVERLESS_MODELS_URL = "https://api.together.xyz/v1/models?serverless=true";
 
 export class TogetherModelsError extends Error {
   constructor(message: string, readonly status: number) {
@@ -71,7 +71,7 @@ export async function fetchTogetherChatModels(
     throw new TogetherModelsError("Together API key is required to load models.", 400);
   }
 
-  const response = await fetchImpl(TOGETHER_MODELS_URL, {
+  const response = await fetchImpl(TOGETHER_SERVERLESS_MODELS_URL, {
     method: "GET",
     headers: {
       Authorization: `Bearer ${normalizedApiKey}`,
