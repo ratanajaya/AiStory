@@ -3,30 +3,21 @@
 import { useId } from 'react';
 import { FormField } from '@/components/FormField';
 import { Input } from '@/components/Input';
-import { Select } from '@/components/Select';
+import { LlmModelSelect } from '@/components/LlmModelSelect';
 import { AutocompleteModelSelect, type AutocompleteModelSelectProps } from '@/components/AutocompleteModelSelect';
-import { AiModelOption, ApiKeyConfig, LLMService } from '@/types';
-import { isSupportedLlmService, supportedLlmServices } from '@/lib/llmSettings';
+import { ApiKeyConfig, LLMService, LlmConfig } from '@/types';
+import { supportedLlmServices } from '@/lib/llmSettings';
 import _constant from '@/utils/_constant';
 import _util from '@/utils/_util';
-
-interface SelectOption {
-  value: string;
-  label: string;
-}
 
 interface AiSettingsSectionProps {
   selectedService: string;
   selectedModel: string;
   apiKey: Partial<ApiKeyConfig>;
-  onServiceChange: (service: string) => void;
-  onModelChange: (model: string) => void;
+  onModelChange: (model: LlmConfig) => void;
   onApiKeyChange: (key: keyof ApiKeyConfig, value: string) => void;
   onApiKeyBlur: (service: LLMService, value: string) => void;
   keysDisabled?: boolean;
-  models?: AiModelOption[];
-  modelLoading?: boolean;
-  modelLoadError?: string | null;
   llmError?: string | null;
   variant?: 'page' | 'sidebar';
   llmTitle?: string;
@@ -64,14 +55,10 @@ export function AiSettingsSection({
   selectedService,
   selectedModel,
   apiKey,
-  onServiceChange,
   onModelChange,
   onApiKeyChange,
   onApiKeyBlur,
   keysDisabled = false,
-  models = [],
-  modelLoading = false,
-  modelLoadError = null,
   llmError = null,
   variant = 'page',
   llmTitle = 'LLM Configuration',
@@ -80,63 +67,17 @@ export function AiSettingsSection({
 }: AiSettingsSectionProps) {
   const id = useId();
   const isPage = variant === 'page';
-  const isSupportedService = isSupportedLlmService(selectedService);
-
-  const serviceOptions: SelectOption[] = Object.entries(_constant.llmServices).map(([key, service]) => ({
-    value: key,
-    label: service.label,
-  }));
-
-  if (selectedService && !isSupportedService) {
-    serviceOptions.unshift({
-      value: selectedService,
-      label: `${selectedService} (unsupported)`,
-    });
-  }
-
-  const modelOptions: SelectOption[] = models.map((model) => ({
-        value: model.id,
-        label: model.label === model.id ? model.id : `${model.label} (${model.id})`,
-      }));
-
-  if (selectedModel && !modelOptions.some((option) => option.value === selectedModel)) {
-    modelOptions.unshift({
-      value: selectedModel,
-      label: `${selectedModel} (unavailable)`,
-    });
-  }
-
-  const modelPlaceholder = modelLoading ? 'Loading models...' : 'Select a model';
-  const modelDisabled = !selectedService || !isSupportedService || modelLoading;
-
   const llmFields = (
     <>
-      <FormField label="Provider" htmlFor={`${id}-provider`}>
-        <Select
-          id={`${id}-provider`}
-          value={selectedService}
-          onChange={(e) => onServiceChange(e.target.value)}
-          options={serviceOptions}
-          placeholder="Select a provider"
-        />
-      </FormField>
-
-      <FormField label="Model" htmlFor={`${id}-model`}>
-        <Select
-          id={`${id}-model`}
-          value={selectedModel}
-          onChange={(e) => onModelChange(e.target.value)}
-          options={modelOptions}
-          placeholder={modelPlaceholder}
-          disabled={modelDisabled}
-        />
-      </FormField>
-
-      {(llmError || modelLoadError) && (
-        <div className="text-sm text-red-500 -mt-2">
-          {llmError || modelLoadError}
-        </div>
-      )}
+      <LlmModelSelect
+        label="Model"
+        value={{ service: selectedService, model: selectedModel }}
+        onChange={onModelChange}
+        modelKeys={autocomplete.modelKeys}
+        scope={autocomplete.scope}
+        disabled={keysDisabled}
+      />
+      {llmError && <div className="text-sm text-red-500 -mt-2">{llmError}</div>}
     </>
   );
 

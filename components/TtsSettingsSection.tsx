@@ -1,11 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { ModelSelect } from '@/components/ModelSelect';
+import { FormField } from '@/components/FormField';
+import { Select } from '@/components/Select';
+import _constant from '@/utils/_constant';
 import { useFetcher } from '@/components/FetcherProvider';
 import { DEFAULT_TTS_CONFIG, TTS_PREVIEW_TEXT } from '@/lib/ttsConfig';
 import { requestTtsAudio } from '@/lib/ttsAudioClient';
 import { playAudioBlob, stopAudioPlayback, subscribeToAudioPlayback } from '@/lib/ttsIndexedDb';
-import type { TtsConfig, TtsModelOption } from '@/types';
+import type { TtsConfig, TtsModelOption, TtsService } from '@/types';
 
 interface Props {
   actorKind?: 'user' | 'guest';
@@ -15,14 +19,25 @@ interface Props {
   credentialsDirty?: boolean;
 }
 
+const speechServices: TtsService[] = ['together', 'openAi'];
+interface SpeechCatalogEntry {
+  models: TtsModelOption[];
+  loading: boolean;
+  error: string | null;
+}
+const emptyCatalog: Record<TtsService, SpeechCatalogEntry> = {
+  together: { models: [], loading: true, error: null },
+  openAi: { models: [], loading: true, error: null },
+};
+
 export function TtsSettingsSection({ actorKind = 'user', scope = 'actor', value, onChange, credentialsDirty = false }: Props) {
   const { fetcher } = useFetcher();
+  const voiceId = useId();
   const [localValue, setLocalValue] = useState<TtsConfig>(DEFAULT_TTS_CONFIG);
   const config = value ?? localValue;
   const [ready, setReady] = useState(Boolean(value));
-  const [models, setModels] = useState<TtsModelOption[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [catalogError, setCatalogError] = useState('');
+  const [catalog, setCatalog] = useState(emptyCatalog);
+  const { models, loading, error: catalogError } = catalog[config.service];
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -55,13 +70,18 @@ export function TtsSettingsSection({ actorKind = 'user', scope = 'actor', value,
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setCatalogError(''); setModels([]);
-    fetcher<{ models: TtsModelOption[] }>(`/api/ai/tts/models/${config.service === 'openAi' ? 'openai' : 'together'}${query}`, { silent: true, signal: controller.signal })
-      .then(data => { if (!controller.signal.aborted) { setModels(data.models); if (!data.models.length) setCatalogError('No speech models were returned.'); } })
-      .catch(error => { if (!controller.signal.aborted) setCatalogError(error instanceof Error ? error.message : 'Could not load speech models.'); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    setCatalog(emptyCatalog);
+    for (const service of speechServices) {
+      fetcher<{ models: TtsModelOption[] }>(`/api/ai/tts/models/${service === 'openAi' ? 'openai' : 'together'}${query}`, { silent: true, signal: controller.signal })
+        .then(data => {
+          if (!controller.signal.aborted) setCatalog(previous => ({ ...previous, [service]: { models: data.models, loading: false, error: data.models.length ? null : 'No speech models were returned.' } }));
+        })
+        .catch(error => {
+          if (!controller.signal.aborted) setCatalog(previous => ({ ...previous, [service]: { models: [], loading: false, error: error instanceof Error ? error.message : 'Could not load speech models.' } }));
+        });
+    }
     return () => controller.abort();
-  }, [fetcher, config.service, query, revision, actorKind]);
+  }, [fetcher, query, revision, actorKind]);
 
   useEffect(() => {
     const changed = () => { clearPreview(); setRevision(previous => previous + 1); setSettingsRevision(previous => previous + 1); };
@@ -102,24 +122,34 @@ export function TtsSettingsSection({ actorKind = 'user', scope = 'actor', value,
     finally { setSaving(false); }
   }
 
-  const fieldClass = 'mt-1 w-full rounded border border-border bg-background p-2';
   return <fieldset className="space-y-3 rounded border border-border p-3">
     <legend className="px-1 font-semibold text-secondary">Text to speech</legend>
-    <label className="block text-sm">Speech provider<select aria-label="Speech provider" className={fieldClass} value={config.service} disabled={!ready || saving} onChange={event => change({ service: event.target.value as TtsConfig['service'], model: '', voice: '' })}>
-      <option value="together">Together AI</option><option value="openAi">OpenAI</option>
-    </select></label>
-    <label className="block text-sm">Speech model<select aria-label="Speech model" className={fieldClass} value={config.model} disabled={!ready || loading || saving} onChange={event => { const next = models.find(item => item.id === event.target.value); change({ ...config, model: event.target.value, voice: next?.defaultVoice ?? '' }); }}>
-      <option value="">{loading ? 'Loading models...' : 'Select a model'}</option>
-      {config.model && !model && <option value={config.model} disabled>{config.model}{loading ? '' : ' (unavailable)'}</option>}
-      {models.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-    </select></label>
-    <label className="block text-sm">Voice<select aria-label="Voice" className={fieldClass} value={config.voice} disabled={!model || loading || saving} onChange={event => change({ ...config, voice: event.target.value })}>
-      <option value="">Select a voice</option>
-      {config.voice && !valid && <option value={config.voice}>{config.voice}{loading ? '' : ' (unavailable)'}</option>}
-      {model?.voices.map(voice => <option key={voice.id} value={voice.id}>{voice.label}</option>)}
-    </select></label>
+    <ModelSelect
+      label="Speech model"
+      value={config}
+      disabled={!ready || saving}
+      catalog={speechServices.map(service => ({ service, label: _constant.llmServices[service].label, ...catalog[service] }))}
+      onChange={({ service, model }) => {
+        if (service !== 'together' && service !== 'openAi') return;
+        const next = catalog[service].models.find(item => item.id === model);
+        if (next) change({ service, model, voice: next.defaultVoice });
+      }}
+    />
+    <FormField label="Voice" htmlFor={voiceId}>
+      <Select
+        id={voiceId}
+        value={config.voice}
+        disabled={!model || loading || saving}
+        onChange={event => change({ ...config, voice: event.target.value })}
+        placeholder="Select a voice"
+        options={[
+          ...(config.voice && !valid ? [{ value: config.voice, label: `${config.voice}${loading ? '' : ' (unavailable)'}` }] : []),
+          ...(model?.voices.map(voice => ({ value: voice.id, label: voice.label })) ?? []),
+        ]}
+      />
+    </FormField>
     {catalogError && <p role="alert" className="text-sm text-red-500">{catalogError}</p>}
-    <button type="button" className="text-sm underline disabled:opacity-50" disabled={loading} onClick={() => { setRevision(previous => previous + 1); if (!ready) setSettingsRevision(previous => previous + 1); }}>Reload models</button>
+    <button type="button" className="text-sm underline disabled:opacity-50" disabled={speechServices.some(service => catalog[service].loading)} onClick={() => { setRevision(previous => previous + 1); if (!ready) setSettingsRevision(previous => previous + 1); }}>Reload models</button>
     <p className="text-xs text-muted-foreground">{TTS_PREVIEW_TEXT}</p>
     <p className="text-xs text-muted-foreground">AI-generated voice. Testing uses your audio allowance or provider credits.</p>
     {credentialsDirty && <p className="text-xs text-amber-500">Save your API key changes before testing a voice.</p>}
