@@ -23,10 +23,9 @@ describe('TTS settings UI', () => {
   it('loads the catalog, resets incompatible choices, previews without saving, then saves narrowly', async () => {
     render(<TtsSettingsSection actorKind="guest" />);
     await waitFor(() => expect((screen.getByText('Test voice') as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.change(screen.getByLabelText('Speech provider'), { target: { value: 'openAi' } });
-    await screen.findByText('TTS 1');
-    expect((screen.getByText('Test voice') as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('Speech model'), { target: { value: 'tts-1' } });
+    expect(screen.queryByLabelText('Speech provider')).toBeNull();
+    await screen.findByText('TTS 1 (tts-1)');
+    fireEvent.change(screen.getByLabelText('Speech model'), { target: { value: JSON.stringify(['openAi', 'tts-1']) } });
     expect((screen.getByLabelText('Voice') as HTMLSelectElement).value).toBe('alloy');
     fireEvent.change(screen.getByLabelText('Voice'), { target: { value: 'nova' } });
     fireEvent.click(screen.getByText('Test voice'));
@@ -43,7 +42,7 @@ describe('TTS settings UI', () => {
     render(<TtsSettingsSection scope="defaults" value={DEFAULT_TTS_CONFIG} onChange={() => {}} />);
     await screen.findByText('Catalog unavailable');
     expect((screen.getByText('Test voice') as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByLabelText('Speech model') as HTMLSelectElement).value).toBe(DEFAULT_TTS_CONFIG.model);
+    expect((screen.getByLabelText('Speech model') as HTMLSelectElement).value).toBe(JSON.stringify([DEFAULT_TTS_CONFIG.service, DEFAULT_TTS_CONFIG.model]));
     fireEvent.click(screen.getByText('Reload models'));
     await waitFor(() => expect((screen.getByText('Test voice') as HTMLButtonElement).disabled).toBe(false));
     expect(mocks.fetcher).toHaveBeenCalledWith('/api/ai/tts/models/together?scope=defaults', expect.any(Object));
@@ -61,7 +60,7 @@ describe('TTS settings UI', () => {
   });
   it('requires saving edited keys before testing', async () => {
     render(<TtsSettingsSection credentialsDirty />);
-    await screen.findByText('Kokoro');
+    await screen.findByText(`Kokoro (${DEFAULT_TTS_CONFIG.model})`);
     expect((screen.getByText('Test voice') as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText('Save your API key changes before testing a voice.')).toBeTruthy();
   });
@@ -72,11 +71,11 @@ describe('TTS settings UI', () => {
       : { selectedTts });
     render(<TtsSettingsSection />);
     await screen.findByText('minimax/speech-2.8-turbo (unavailable)');
-    expect((screen.getByLabelText('Speech model') as HTMLSelectElement).value).toBe(selectedTts.model);
+    expect((screen.getByLabelText('Speech model') as HTMLSelectElement).value).toBe(JSON.stringify([selectedTts.service, selectedTts.model]));
     expect((screen.getByText('minimax/speech-2.8-turbo (unavailable)') as HTMLOptionElement).disabled).toBe(true);
     expect((screen.getByText('Test voice') as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByText('Save voice') as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('Speech model'), { target: { value: DEFAULT_TTS_CONFIG.model } });
+    fireEvent.change(screen.getByLabelText('Speech model'), { target: { value: JSON.stringify([DEFAULT_TTS_CONFIG.service, DEFAULT_TTS_CONFIG.model]) } });
     expect((screen.getByLabelText('Voice') as HTMLSelectElement).value).toBe('af_nicole');
     expect((screen.getByText('Test voice') as HTMLButtonElement).disabled).toBe(false);
   });
