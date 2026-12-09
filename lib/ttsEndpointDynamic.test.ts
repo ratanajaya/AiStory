@@ -26,6 +26,25 @@ describe('single-chunk speech synthesis', () => {
     await expect(getDynamicTtsEndpoint({ service: 'openAi', model: 'gpt-4o-mini-tts', voice: 'coral' }, 'key').generateAudio('x'.repeat(2000))).rejects.toMatchObject({ statusCode: 400 });
     expect(fetch).toHaveBeenCalledOnce();
   });
+  it.each(['together', 'openAi'] as const)('forwards the actual %s provider message without model-specific handling', async service => {
+    const message = 'Unable to access non-serverless model minimax/speech-2.8-turbo. Please create and start a dedicated endpoint.';
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: {
+      code: 'model_not_available', message, stack: 'private provider detail',
+    } }), { status: 400 })); vi.stubGlobal('fetch', fetch);
+    await expect(getDynamicTtsEndpoint({ service, model: 'minimax/speech-2.8-turbo', voice: 'English_CalmWoman' }, 'key').generateAudio('Hello'))
+      .rejects.toMatchObject({ status: 502, message });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+  it.each(['private provider detail', 'null', '{', '{"error":{"message":42}}', '{"error":{"message":" "}}'])('handles missing or malformed provider messages (%s)', async body => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 400 })));
+    await expect(getDynamicTtsEndpoint(DEFAULT_TTS_CONFIG, 'key').generateAudio('Hello'))
+      .rejects.toMatchObject({ statusCode: 400, message: 'TTS provider rejected the request' });
+  });
+  it('preserves authentication fallback when the provider supplies no message', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { code: 'model_not_available' } }), { status: 401 })));
+    await expect(getDynamicTtsEndpoint(DEFAULT_TTS_CONFIG, 'key').generateAudio('Hello'))
+      .rejects.toMatchObject({ statusCode: 401, message: 'TTS provider rejected the request' });
+  });
   it('forwards book disposal to the provider request', async () => {
     const controller = new AbortController();
     const fetch = vi.fn().mockImplementation((_url, options) => new Promise((_resolve, reject) => {

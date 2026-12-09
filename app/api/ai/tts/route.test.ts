@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_TTS_CONFIG, ttsCacheConfigId } from '@/lib/ttsConfig';
 import { TtsError } from '@/lib/ttsCatalog';
 
@@ -12,6 +12,7 @@ import { GET, POST } from './route';
 const config = { service: 'openAi' as const, model: 'tts-1', voice: 'alloy' };
 const settings = () => ({ selectedTts: DEFAULT_TTS_CONFIG, apiKey: { together: 'together-key', openAi: 'openai-key' }, personal: { together: false, openAi: false }, trialAccount: true });
 const post = (body: unknown, scope = '') => POST(new Request(`http://localhost/api/ai/tts${scope}`, { method: 'POST', body: JSON.stringify(body) }));
+afterEach(() => vi.unstubAllGlobals());
 beforeEach(() => {
   vi.clearAllMocks(); mocks.settings.mockResolvedValue(settings());
   mocks.catalog.mockResolvedValue([{ id: DEFAULT_TTS_CONFIG.model, voices: [{ id: DEFAULT_TTS_CONFIG.voice }] }, { id: 'tts-1', voices: [{ id: 'alloy' }] }]);
@@ -74,5 +75,36 @@ describe('TTS route', () => {
     expect(response.status).toBe(502);
     expect(await response.text()).not.toContain('secret provider token');
     expect(mocks.reserve).not.toHaveBeenCalled();
+  });
+  it('returns the provider message from synthesis in the existing error envelope', async () => {
+    const message = 'Unable to access non-serverless model minimax/speech-2.8-turbo. Please create and start a dedicated endpoint.';
+    mocks.generate.mockRejectedValue(new TtsError(message, 502));
+    const response = await post({ input: 'Hello' });
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: { message } });
+    expect(mocks.generate).toHaveBeenCalledOnce();
+  });
+  it('passes a real provider response through synthesis to the API with credentials redacted', async () => {
+    const { getDynamicTtsEndpoint } = await vi.importActual<typeof import('@/lib/ttsEndpointDynamic')>('@/lib/ttsEndpointDynamic');
+    mocks.endpoint.mockImplementationOnce(getDynamicTtsEndpoint);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ error: {
+      message: 'Provider rejected model access for together-key.',
+      stack: 'private stack', headers: { Authorization: 'Bearer together-key' },
+    } }, { status: 400 })));
+    const response = await post({ input: 'Hello' });
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: { message: 'Provider rejected model access for [REDACTED].' } });
+  });
+  it('rejects dedicated-only models from the real catalog before reserving trial usage', async () => {
+    const { fetchTtsModels } = await vi.importActual<typeof import('@/lib/ttsCatalog')>('@/lib/ttsCatalog');
+    mocks.catalog.mockImplementationOnce(fetchTtsModels);
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string) => url.endsWith('/voices')
+      ? Response.json({ data: [{ model: 'minimax/speech-2.8-turbo', voices: [{ name: 'English_CalmWoman' }] }] })
+      : Response.json([{ id: DEFAULT_TTS_CONFIG.model, type: 'audio' }])));
+    const response = await post({ input: 'Hello', selectedTts: { service: 'together', model: 'minimax/speech-2.8-turbo', voice: 'English_CalmWoman' } });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: { message: 'The selected TTS model or voice is unavailable. Choose another in settings.' } });
+    expect(mocks.reserve).not.toHaveBeenCalled();
+    expect(mocks.generate).not.toHaveBeenCalled();
   });
 });

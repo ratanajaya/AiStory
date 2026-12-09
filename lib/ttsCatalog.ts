@@ -1,5 +1,7 @@
 import type { TtsModelOption, TtsService } from '@/types';
 import _util from '@/utils/_util';
+import { readProviderErrorMessage } from '@/lib/providerError';
+import { TOGETHER_SERVERLESS_MODELS_URL } from '@/lib/togetherModels';
 
 export class TtsError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
@@ -20,14 +22,21 @@ export function normalizeOpenAiTtsModels(input: unknown): TtsModelOption[] {
   }));
 }
 
-export function normalizeTogetherTtsModels(input: unknown): TtsModelOption[] {
+export function normalizeTogetherTtsModels(input: unknown, serverlessInput: unknown): TtsModelOption[] {
   const data = Array.isArray(input) ? input : record(input).data;
-  if (!Array.isArray(data)) return [];
+  if (!Array.isArray(data) || !Array.isArray(serverlessInput)) return [];
+  const serverlessModels = new Map<string, Record<string, unknown>>();
+  for (const item of serverlessInput) {
+    const model = record(item);
+    const id = string(model.id);
+    if (model.type === 'audio' && id) serverlessModels.set(id, model);
+  }
   const models = new Map<string, TtsModelOption>();
   for (const item of data) {
     const raw = record(item);
     const id = string(raw.model);
-    if (!id || !Array.isArray(raw.voices)) continue;
+    const metadata = serverlessModels.get(id);
+    if (!metadata || !Array.isArray(raw.voices)) continue;
     const voices = new Map<string, { id: string; label: string }>();
     for (const entry of raw.voices) {
       const voice = record(entry);
@@ -36,7 +45,7 @@ export function normalizeTogetherTtsModels(input: unknown): TtsModelOption[] {
     }
     if (!voices.size) continue;
     const options = [...voices.values()];
-    models.set(id, { id, label: string(raw.display_name) || id, voices: options,
+    models.set(id, { id, label: string(metadata.display_name) || string(raw.display_name) || id, voices: options,
       defaultVoice: id === 'hexgrad/Kokoro-82M' && voices.has('af_nicole') ? 'af_nicole' : options[0].id });
   }
   return [...models.values()];
@@ -44,11 +53,24 @@ export function normalizeTogetherTtsModels(input: unknown): TtsModelOption[] {
 
 export async function fetchTtsModels(service: TtsService, apiKey: string | null | undefined, signal?: AbortSignal): Promise<TtsModelOption[]> {
   if (!_util.toInputString(apiKey)) throw new TtsError(`${service === 'openAi' ? 'OpenAI' : 'Together AI'} API key is not configured.`);
-  const response = await fetch(service === 'openAi' ? 'https://api.openai.com/v1/models' : 'https://api.together.xyz/v1/voices', {
+  const options: RequestInit = {
     headers: { Authorization: `Bearer ${apiKey}` }, cache: 'no-store',
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
-  });
-  if (!response.ok) throw Object.assign(new Error('TTS catalog request failed'), { statusCode: response.status });
-  const data: unknown = await response.json();
-  return service === 'openAi' ? normalizeOpenAiTtsModels(data) : normalizeTogetherTtsModels(data);
+  };
+  const load = async (url: string): Promise<unknown> => {
+    const response = await fetch(url, options);
+    if (!response.ok) {
+      const message = await readProviderErrorMessage(response, apiKey!);
+      if (message) throw new TtsError(message, 502);
+      throw Object.assign(new Error('TTS catalog request failed'), { statusCode: response.status });
+    }
+    return response.json();
+  };
+  if (service === 'openAi') return normalizeOpenAiTtsModels(await load('https://api.openai.com/v1/models'));
+  // Voices include dedicated-only models. Join against the provider's serverless list;
+  // neither the running flag nor pricing reliably indicates serverless availability.
+  const [voices, serverlessModels] = await Promise.all([
+    load('https://api.together.xyz/v1/voices'), load(TOGETHER_SERVERLESS_MODELS_URL),
+  ]);
+  return normalizeTogetherTtsModels(voices, serverlessModels);
 }

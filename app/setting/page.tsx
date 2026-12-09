@@ -77,23 +77,6 @@ export default function SettingPage() {
     : null;
   const models = catalog?.models ?? emptyModels;
   const modelLoading = catalog?.loading ?? false;
-  const modelLoadError = catalog?.error ?? null;
-
-  useEffect(() => {
-    if (
-      isSupportedService && selectedService !== 'openAi' &&
-      !formData.selectedLlm.model &&
-      models.length > 0
-    ) {
-      setFormData((prev) => ({
-        ...prev,
-        selectedLlm: {
-          ...prev.selectedLlm,
-          model: models[0].id,
-        },
-      }));
-    }
-  }, [isSupportedService, selectedService, formData.selectedLlm.model, models]);
 
   const saveSettings = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -128,27 +111,6 @@ export default function SettingPage() {
     }
   };
 
-  const handleSelectedServiceChange = (service: string) => {
-    setFormData((prev) => ({
-      ...prev,
-      selectedLlm: {
-        ...prev.selectedLlm,
-        service,
-        model: service === 'openAi' ? _constant.defaultSelectedLlm.model : '',
-      },
-    }));
-  };
-
-  const handleSelectedModelChange = (model: string) => {
-    setFormData((prev) => ({
-      ...prev,
-      selectedLlm: {
-        ...prev.selectedLlm,
-        model,
-      },
-    }));
-  };
-
   const handlePromptBuilderChange = (field: keyof PromptBuilderConfig, value: string) => {
     setFormData((prev) => ({
       ...prev,
@@ -174,7 +136,7 @@ export default function SettingPage() {
     models.length > 0 &&
     !models.some((model) => model.id === formData.selectedLlm.model);
   const llmError = !formData.selectedLlm.service
-    ? 'Select a provider.'
+    ? 'Select a model.'
     : !isSupportedService
     ? getUnsupportedLlmMessage(selectedService)
     : modelUnavailable
@@ -204,14 +166,10 @@ export default function SettingPage() {
           selectedService={formData.selectedLlm.service}
           selectedModel={formData.selectedLlm.model}
           apiKey={keys.draft}
-          onServiceChange={handleSelectedServiceChange}
-          onModelChange={handleSelectedModelChange}
+          onModelChange={selectedLlm => setFormData(previous => ({ ...previous, selectedLlm }))}
           onApiKeyChange={keys.updateKey}
           onApiKeyBlur={keys.onKeyBlur}
           keysDisabled={loading}
-          models={models}
-          modelLoading={modelLoading}
-          modelLoadError={modelLoadError}
           llmError={llmError}
           autocomplete={{
             value: formData.autocomplete,

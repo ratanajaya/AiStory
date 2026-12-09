@@ -15,6 +15,7 @@ import { errorResponse, errorResponseFromMessage } from '@/lib/apiError';
 import { mergePromptBuilderWithDefaults, validatePromptBuilderConfig } from '@/lib/promptBuilderConfig';
 
 const DEFAULT_KEY = 'defaultValue';
+export const maxDuration = 60;
 
 async function requireAdmin() {
   const user = await getCurrentUser();

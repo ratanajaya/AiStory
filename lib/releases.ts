@@ -52,7 +52,7 @@ export async function authorizeReleaseUploads(ownerEmail: string, attemptId: str
   if (!held.modifiedCount) throw new ReleaseError('Release attempt changed. Please retry.', 409);
   try {
     return { uploads: await Promise.all(files.map(async file => ({ ...file, url: await releaseUploadUrl(file) }))) };
-  } catch { throw new ReleaseError('Private audio storage is unavailable. Check release bucket configuration and retry.', 503); }
+  } catch { throw new ReleaseError('Audio storage is unavailable. Check GCS_BUCKET_NAME and storage credentials, then retry.', 503); }
 }
 export async function commitRelease(ownerEmail: string, attemptId: string) {
   const prior = await ReleaseAttemptModel.findOne({ ownerEmail, attemptId }).lean();

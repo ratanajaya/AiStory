@@ -8,6 +8,11 @@ const fetcher = vi.fn();
 vi.mock('@/components/FetcherProvider', () => ({ useFetcher: () => ({ fetcher }) }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('next-auth/react', () => ({ useSession: () => ({ status: 'unauthenticated' }) }));
+vi.mock('@/components/AiModelCatalogProvider', () => ({ useAiModelCatalog: () => ({
+  getEntry: (service: string) => ({ models: [{ id: 'test-model', label: service }], loading: false, error: null }),
+  loadModels: loadCatalog,
+}) }));
+const loadCatalog = vi.fn().mockResolvedValue(undefined);
 vi.mock('@/components/TtsSettingsSection', () => ({ TtsSettingsSection: () => null }));
 
 afterEach(() => { cleanup(); fetcher.mockReset(); sessionStorage.clear(); });
@@ -40,4 +45,18 @@ describe('guest allowance reminder', () => {
     expect(await screen.findByText(/You have 2000 free audio characters left/)).toBeTruthy();
     expect(screen.queryByText(/free text generations left/)).toBeNull();
   });
+});
+
+it('selects a provider and model together in the API key guide and saves both', async () => {
+  fetcher.mockResolvedValue(viewer(4, 3000));
+  render(<GuestAccess />);
+  fireEvent.click((await screen.findAllByText('Use your own API key'))[0]);
+  expect(screen.queryByRole('combobox', { name: 'Text provider' })).toBeNull();
+  const select = screen.getByRole('combobox', { name: 'Model' });
+  fireEvent.change(select, { target: { value: JSON.stringify(['refuseless', 'test-model']) } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
+  await screen.findByText('Settings saved.');
+  expect(fetcher).toHaveBeenCalledWith('/api/guest/settings', expect.objectContaining({
+    body: JSON.stringify({ apiKey: {}, selectedLlm: { service: 'refuseless', model: 'test-model' } }),
+  }));
 });

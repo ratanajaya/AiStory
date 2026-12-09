@@ -4,15 +4,16 @@ import { getActorGenerationSettings } from '@/lib/actorSettings';
 import { createConfiguredAiEndpoint } from '@/lib/aiEndpointDynamic';
 import { getAutocompleteKey } from '@/lib/autocompleteSettings';
 import {
-  autocompleteProfile,
-  autocompleteSystemMessage,
-  isAutocompleteRequest,
-  normalizeAutocompleteSuffix,
+  parseAutocompleteRequest,
   type AutocompleteResponse,
 } from '@/lib/autocomplete';
 import { errorResponseFromMessage } from '@/lib/apiError';
 import { safeProviderError } from '@/lib/providerError';
 import { BookModel } from '@/models';
+import { getDefaultModelPayload } from '@/lib/modelPayload';
+import { AutocompleteGenerationError, generateAutocomplete } from '@/lib/autocompleteGeneration';
+
+export const maxDuration = 30;
 
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return errorResponseFromMessage('Invalid origin', 403);
@@ -21,8 +22,8 @@ export async function POST(request: Request) {
     const actor = await getActor();
     if (!actor) return errorResponseFromMessage('Unauthorized', 401);
 
-    const input: unknown = await request.json().catch(() => null);
-    if (!isAutocompleteRequest(input)) return errorResponseFromMessage('Invalid autocomplete request.', 400);
+    const input = parseAutocompleteRequest(await request.json().catch(() => null));
+    if (!input) return errorResponseFromMessage('Invalid autocomplete request.', 400);
 
     const settings = await getActorGenerationSettings(actor);
     const model = settings.autocompleteModel;
@@ -35,15 +36,14 @@ export async function POST(request: Request) {
 
     request.signal.throwIfAborted();
     const endpoint = createConfiguredAiEndpoint(model, apiKey, false, settings.autocompletePayload);
-    const text = await endpoint.chatCompletionFull(
-      autocompleteSystemMessage,
-      [{ role: 'user', content: input.draftTail }],
-      autocompleteProfile,
-      { abortSignal: request.signal, allowEmpty: true },
-    );
-    return NextResponse.json<AutocompleteResponse>({ suffix: normalizeAutocompleteSuffix(text, input.draftTail) });
+    const suffix = await generateAutocomplete(endpoint, settings.autocompletePayload ?? getDefaultModelPayload(model), input.before, input.after, request.signal);
+    return NextResponse.json<AutocompleteResponse>({ suffix });
   } catch (error) {
     if (request.signal.aborted) return new Response(null, { status: 499 });
+    if (error instanceof AutocompleteGenerationError) return errorResponseFromMessage(error.message, 502);
+    if (error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name)) {
+      return errorResponseFromMessage('Autocomplete timed out. Try again or select a faster model.', 504);
+    }
     return errorResponseFromMessage(safeProviderError(error).message, 502);
   }
 }

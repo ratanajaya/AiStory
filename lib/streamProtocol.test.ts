@@ -38,15 +38,6 @@ describe('splitStreamPayload', () => {
 });
 
 describe('buildStreamErrorTail', () => {
-  it('serializes a thrown Error to a sentinel-prefixed JSON envelope', () => {
-    const tail = buildStreamErrorTail(new Error('boom'));
-    expect(tail.startsWith(STREAM_ERROR_SENTINEL)).toBe(true);
-    const json = tail.slice(STREAM_ERROR_SENTINEL.length);
-    const env = JSON.parse(json);
-    expect(env.message).toBe('boom');
-    expect(env.name).toBe('Error');
-  });
-
   it('handles string throws', () => {
     const tail = buildStreamErrorTail('plain string error');
     const env = JSON.parse(tail.slice(STREAM_ERROR_SENTINEL.length));

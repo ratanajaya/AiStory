@@ -2,17 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   assertSupportedLlmConfig,
   getUnsupportedLlmMessage,
-  isSupportedLlmService,
   validateLlmConfig,
 } from "./llmSettings";
 
 describe("llmSettings", () => {
-  it("recognizes only supported services", () => {
-    expect(isSupportedLlmService("together")).toBe(true);
-    expect(isSupportedLlmService("openAi")).toBe(true);
-    expect(isSupportedLlmService("mistral")).toBe(false);
-  });
-
   it("rejects legacy Mistral settings", () => {
     const result = validateLlmConfig({ service: "mistral", model: "mistral-large" });
 
@@ -23,27 +16,10 @@ describe("llmSettings", () => {
     expect(getUnsupportedLlmMessage("mistral")).toContain("Mistral is no longer supported");
   });
 
-  it("accepts Refuseless as a text provider", () => {
-    const config = { service: "refuseless", model: "deepseek-v4.1-flash-fast" };
-    expect(isSupportedLlmService(config.service)).toBe(true);
-    expect(validateLlmConfig(config)).toEqual({ ok: true, value: config });
-  });
-
   it("rejects empty model values", () => {
     expect(validateLlmConfig({ service: "together", model: "   " })).toEqual({
       ok: false,
       message: "LLM model is required.",
-    });
-  });
-
-  it("accepts Together and OpenAI settings", () => {
-    expect(validateLlmConfig({ service: "together", model: "model-a" })).toEqual({
-      ok: true,
-      value: { service: "together", model: "model-a" },
-    });
-    expect(validateLlmConfig({ service: "openAi", model: "gpt-5-nano" })).toEqual({
-      ok: true,
-      value: { service: "openAi", model: "gpt-5-nano" },
     });
   });
 

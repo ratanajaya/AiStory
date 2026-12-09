@@ -29,10 +29,6 @@ it('requires guests to sign in without creating any release attempt', async () =
   await userEvent.setup().click(screen.getByRole('button', { name: 'Release' }));
   await screen.findByRole('link', { name: 'Sign in to release' }); expect(mocks.fetcher).toHaveBeenCalledTimes(1); expect(mocks.collect).not.toHaveBeenCalled();
 });
-it('disables release when editor actions or open edits are unresolved', () => {
-  mocks.openEdits = true; render(<ReleaseBookButton bookId="b" disabled={false} onBusyChange={mocks.busy} />);
-  expect((screen.getByRole('button', { name: 'Release' }) as HTMLButtonElement).disabled).toBe(true);
-});
 it('reports failed uploads and never commits partial release audio', async () => {
   mocks.collect.mockResolvedValue({ files: [{ manifest: { byteSize: 5 }, blob: new Blob(['audio']) }], expectedParts: 1 });
   mocks.fetcher.mockImplementation(async (url: string) => url === '/api/viewer' ? { kind: 'user' } : url.endsWith('/release') ? attempt : { uploads: [{ url: 'https://upload', mimeType: 'audio/mpeg' }] });

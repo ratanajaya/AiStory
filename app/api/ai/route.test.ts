@@ -23,7 +23,7 @@ describe('POST /api/ai stream metadata', () => {
     expect(mocks.getDynamicAiEndpoint).not.toHaveBeenCalled();
     expect(mocks.reserve).not.toHaveBeenCalled();
   });
-  it('returns the resolved provider and model in headers while keeping plain-text chunks', async () => {
+  it.each(['together', 'openAi', 'refuseless'])('returns resolved %s metadata while keeping plain-text chunks', async service => {
     mocks.getDynamicAiEndpoint.mockResolvedValue({
       endpoint: {
         chatStreamFull: vi.fn(async (
@@ -37,7 +37,7 @@ describe('POST /api/ai stream metadata', () => {
         }),
       },
       generationProfiles: getDefaultGenerationProfiles(),
-      selectedLlm: { service: 'together', model: 'org/model-v2' },
+      selectedLlm: { service, model: 'org/model-v2' },
       trialFunded: false,
     });
 
@@ -47,7 +47,7 @@ describe('POST /api/ai stream metadata', () => {
     }));
 
     expect(response.headers.get('Content-Type')).toBe('text/plain; charset=utf-8');
-    expect(response.headers.get('X-AI-Service')).toBe('together');
+    expect(response.headers.get('X-AI-Service')).toBe(service);
     expect(decodeURIComponent(response.headers.get('X-AI-Model') ?? '')).toBe('org/model-v2');
     expect(await response.text()).toBe('First part');
   });

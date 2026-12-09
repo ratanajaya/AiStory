@@ -165,7 +165,12 @@ describe('redo narration candidate lifecycle', () => {
     expect(screen.getByTestId('segment-assistant-1').textContent).toContain('Original story');
   });
 
-  it('updates the original assistant with the selected text and model only on acceptance', async () => {
+  it.each(['together', 'openAi', 'refuseless'])('saves the selected %s provider and model only on acceptance', async service => {
+    mocks.streamAiRequest.mockImplementationOnce(async (_request, handlers) => {
+      handlers.onModel({ service, model: 'new-model' });
+      handlers.onChunk('Replacement story');
+      return 'Replacement story';
+    });
     await openBook();
     await redo();
     expect(mocks.fetcher.mock.calls.filter(([path]) => path.includes('/segments'))).toHaveLength(0);
@@ -177,7 +182,7 @@ describe('redo narration candidate lifecycle', () => {
     expect(mutation?.[1].method).toBe('PATCH');
     expect(JSON.parse(mutation?.[1].body)).toMatchObject({
       id: 'assistant-1', content: 'Replacement story', toSummarize: true,
-      narrationModel: { service: 'together', model: 'new-model' },
+      narrationModel: { service, model: 'new-model' },
     });
     expect(screen.getByTestId('segment-assistant-1').textContent).toContain('Replacement story');
     expect(screen.getByTestId('segment-user-1')).toBeTruthy();
@@ -215,7 +220,7 @@ describe('redo narration candidate lifecycle', () => {
         return 'First candidate';
       })
       .mockImplementationOnce(async (_request, handlers) => {
-        handlers.onModel({ service: 'openAi', model: 'second-model' });
+        handlers.onModel({ service: 'refuseless', model: 'second-model' });
         return 'Second candidate';
       });
     await openBook();
@@ -229,6 +234,14 @@ describe('redo narration candidate lifecycle', () => {
     }
     await userEvent.setup().click(screen.getByRole('button', { name: 'Version 1' }));
     expect(screen.getByText('first-model')).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Version 2' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(screen.queryByTestId('candidate')).toBeNull());
+    const mutation = mocks.fetcher.mock.calls.find(([path]) => path.includes('/segments/'));
+    expect(JSON.parse(mutation?.[1].body)).toMatchObject({
+      content: 'Second candidate',
+      narrationModel: { service: 'refuseless', model: 'second-model' },
+    });
   });
 });
 
