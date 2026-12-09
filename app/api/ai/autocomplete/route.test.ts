@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { autocompleteProfile } from '@/lib/autocomplete';
+import { getAutocompleteProfile } from '@/lib/autocomplete';
 
 const mocks = vi.hoisted(() => ({
   actor: vi.fn(),
@@ -23,7 +23,7 @@ const model = { service: 'openAi', model: 'test-autocomplete' };
 const draft = { bookId: 'book-1', draftTail: 'Mara opens the window' };
 const settings = {
   autocompleteModel: model,
-  autocompletePayload: { allowTemperature: false, reasoning: 'openai-medium' },
+  autocompletePayload: { allowTemperature: false, reasoning: 'openai-medium' as const },
   personal: { openAi: true, together: false },
   apiKey: { openAi: 'personal-openai', together: 'app-together' },
 };
@@ -48,8 +48,8 @@ it.each([guest, user])('uses the matching personal key for a $kind and leaves th
   expect(mocks.bookExists).toHaveBeenCalledWith({ bookId: 'book-1', ...actor.filter });
   expect(mocks.endpoint).toHaveBeenCalledWith(model, 'personal-openai', false, settings.autocompletePayload);
   const [, messages, profile, options] = mocks.completion.mock.calls[0];
-  expect(messages).toEqual([{ role: 'user', content: draft.draftTail }]);
-  expect(profile).toBe(autocompleteProfile);
+  expect(messages).toEqual([{ role: 'user', content: `<document>\n${draft.draftTail}<CURSOR/>\n</document>` }]);
+  expect(profile).toEqual(getAutocompleteProfile(settings.autocompletePayload));
   expect(options.abortSignal).toBe(input.signal);
   expect(mocks.reserveTrial).not.toHaveBeenCalled();
 });
@@ -77,7 +77,7 @@ it('allows a signed-in admin to use the app key for the selected provider', asyn
 it('ignores context and mode fields sent by an older editor', async () => {
   const input = { ...draft, includeStoryContext: true, mode: 'startOnly' };
   expect((await POST(request(input))).status).toBe(200);
-  expect(mocks.completion.mock.calls[0][1]).toEqual([{ role: 'user', content: draft.draftTail }]);
+  expect(mocks.completion.mock.calls[0][1]).toEqual([{ role: 'user', content: `<document>\n${draft.draftTail}<CURSOR/>\n</document>` }]);
 });
 
 it('rejects unauthenticated, malformed, disabled, and unowned requests before generation', async () => {
@@ -97,8 +97,8 @@ it('caps suffix length, ignores echoed or empty output, and sanitizes provider e
   expect(await (await POST(request())).json()).toEqual({ suffix: '' });
   mocks.completion.mockResolvedValueOnce('   ');
   expect(await (await POST(request())).json()).toEqual({ suffix: '' });
-  mocks.completion.mockResolvedValueOnce(' ' + '🙂'.repeat(180));
-  expect(await (await POST(request())).json()).toEqual({ suffix: ' ' + '🙂'.repeat(159) });
+  mocks.completion.mockResolvedValueOnce(' ' + '🙂'.repeat(300));
+  expect(await (await POST(request())).json()).toEqual({ suffix: ' ' + '🙂'.repeat(239) });
   mocks.completion.mockRejectedValueOnce(new Error('provider key and request content'));
   const response = await POST(request());
   expect(response.status).toBe(502);
@@ -111,4 +111,31 @@ it('avoids provider generation if the request has already been canceled', async 
   controller.abort();
   expect((await POST(input)).status).toBe(499);
   expect(mocks.endpoint).not.toHaveBeenCalled();
+});
+
+it('passes both sides of the cursor to generation without stored story context', async () => {
+  const body = { bookId: 'book-1', before: 'Mara leaves', after: ' for the station.' };
+  const response = await POST(request(body));
+  expect(response.status).toBe(200);
+  expect(mocks.completion.mock.calls[0][1]).toEqual([{ role: 'user', content: '<document>\nMara leaves<CURSOR/> for the station.\n</document>' }]);
+});
+
+it('reserves headroom even when a model supports temperature and keeps tested settings', async () => {
+  mocks.settings.mockResolvedValueOnce({ ...settings, autocompletePayload: { allowTemperature: true } });
+  await POST(request());
+  expect(mocks.completion.mock.calls[0][2]).toMatchObject({ maxOutputTokens: 4080, timeoutMs: 30000, maxRetries: 0 });
+});
+
+it('reports token exhaustion and timeouts instead of returning an empty success', async () => {
+  mocks.completion.mockImplementationOnce(async (_system, _messages, _profile, options) => {
+    options.onFinish({ finishReason: 'length' });
+    return '';
+  });
+  const limited = await POST(request());
+  expect(limited.status).toBe(502);
+  expect((await limited.json()).error.message).toContain('output tokens');
+  mocks.completion.mockRejectedValueOnce(new DOMException('private upstream detail', 'TimeoutError'));
+  const timedOut = await POST(request());
+  expect(timedOut.status).toBe(504);
+  expect((await timedOut.json()).error.message).toContain('timed out');
 });

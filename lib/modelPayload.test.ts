@@ -21,8 +21,8 @@ const openAiText = () => Response.json({
   output: [{ type: 'message', role: 'assistant', id: 'msg_1', content: [{ type: 'output_text', text: 'OK', annotations: [] }] }],
   usage: { input_tokens: 8, output_tokens: 1 },
 });
-const chatText = (content = 'OK') => Response.json({
-  choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }],
+const chatText = (content = 'OK', finishReason = 'stop') => Response.json({
+  choices: [{ message: { role: 'assistant', content }, finish_reason: finishReason }],
   usage: { prompt_tokens: 8, completion_tokens: 1 },
 });
 const providerError = (status: number, message: string, code: string, param: string | null) =>
@@ -52,16 +52,18 @@ it.each([
 
 it('sends explicit Luna reasoning through the pinned adapter when the provider requires it', async () => {
   fetcher.mockResolvedValueOnce(providerError(400, 'Missing required parameter: reasoning.effort.', 'missing_required_parameter', 'reasoning.effort'))
+    .mockResolvedValueOnce(openAiText())
     .mockResolvedValueOnce(openAiText());
   const result = await checkModelPayloads(luna, luna, keys, signal);
   expect(result).toEqual({ ok: true, payloads: {
     story: { ...luna, shape: { allowTemperature: false, reasoning: 'openai-medium' } },
     autocomplete: { ...luna, shape: { allowTemperature: false, reasoning: 'openai-medium' } },
   } });
-  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(fetcher).toHaveBeenCalledTimes(3);
   expect(requestBody(0)).not.toHaveProperty('reasoning');
   expect(requestBody(1)).toMatchObject({ reasoning: { effort: 'medium' } });
   expect(requestBody(1)).not.toHaveProperty('temperature');
+  expect(requestBody(2)).toMatchObject({ reasoning: { effort: 'medium' }, max_output_tokens: 4080 });
 });
 
 it.each([
@@ -102,7 +104,7 @@ it('reuses the verified Together shape for streaming and JSON schema output', as
 
 it('uses the Refuseless chat API for model checks, streaming, and structured output', async () => {
   const model: LlmConfig = { service: 'refuseless', model: 'deepseek-v4.1-flash-fast' };
-  fetcher.mockResolvedValueOnce(chatText());
+  fetcher.mockResolvedValueOnce(chatText()).mockResolvedValueOnce(chatText(' steps inside.'));
   const result = await checkModelPayloads(model, model, keys, signal);
   expect(result).toMatchObject({ ok: true, payloads: {
     story: { ...model, shape: { allowTemperature: true } },
@@ -123,14 +125,31 @@ it('uses the Refuseless chat API for model checks, streaming, and structured out
     type: 'object', properties: { operations: { type: 'array', items: {} } }, required: ['operations'],
   })).resolves.toEqual({ operations: [] });
 
-  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(fetcher).toHaveBeenCalledTimes(4);
   for (const [url, request] of fetcher.mock.calls) {
     expect(url).toBe('https://api.refuseless.com/v1/chat/completions');
     expect(new Headers(request?.headers).get('authorization')).toBe('Bearer personal-refuseless');
   }
   expect(requestBody(0)).toMatchObject({ model: model.model, max_tokens: 256 });
-  expect(requestBody(1)).toMatchObject({ model: model.model, stream: true, max_tokens: 128 });
-  expect(requestBody(2)).toMatchObject({ model: model.model, response_format: { type: 'json_schema' } });
+  expect(requestBody(1)).toMatchObject({ model: model.model, max_tokens: 4080, temperature: 0.3 });
+  expect(requestBody(1).messages[0].content).toContain('inline autocomplete');
+  expect(requestBody(2)).toMatchObject({ model: model.model, stream: true, max_tokens: 128 });
+  expect(requestBody(3)).toMatchObject({ model: model.model, response_format: { type: 'json_schema' } });
+});
+
+it('does not let a successful OK check hide a reasoning-only autocomplete failure', async () => {
+  fetcher.mockResolvedValueOnce(chatText()).mockResolvedValueOnce(chatText('', 'length'));
+  const model = together('deepseek-ai/DeepSeek-V4.1-Flash');
+  const result = await checkModelPayloads(model, model, keys, signal);
+  expect(result).toMatchObject({ ok: false, message: expect.stringContaining('output tokens') });
+  expect(requestBody(0)).toMatchObject({ max_tokens: 256 });
+  expect(requestBody(1)).toMatchObject({ max_tokens: 4080, temperature: 0.3 });
+});
+
+it('fails Save & Test if the autocomplete result disappears during normalization', async () => {
+  fetcher.mockResolvedValueOnce(chatText()).mockResolvedValueOnce(chatText('[NO SUGGESTION]'));
+  const model = together('test-model');
+  expect(await checkModelPayloads(model, model, keys, signal)).toMatchObject({ ok: false, message: expect.stringContaining('usable autocomplete') });
 });
 
 it('checks every key before making a provider request', async () => {

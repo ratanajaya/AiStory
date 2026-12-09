@@ -12,6 +12,8 @@ import _constant from '@/utils/_constant';
 import _util from "@/utils/_util";
 import { errorResponse, errorResponseFromMessage } from "@/lib/apiError";
 
+export const maxDuration = 60;
+
 // GET current user settings
 export async function GET() {
   const session = await auth();
