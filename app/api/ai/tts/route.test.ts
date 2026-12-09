@@ -95,4 +95,16 @@ describe('TTS route', () => {
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({ error: { message: 'Provider rejected model access for [REDACTED].' } });
   });
+  it('rejects dedicated-only models from the real catalog before reserving trial usage', async () => {
+    const { fetchTtsModels } = await vi.importActual<typeof import('@/lib/ttsCatalog')>('@/lib/ttsCatalog');
+    mocks.catalog.mockImplementationOnce(fetchTtsModels);
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string) => url.endsWith('/voices')
+      ? Response.json({ data: [{ model: 'minimax/speech-2.8-turbo', voices: [{ name: 'English_CalmWoman' }] }] })
+      : Response.json([{ id: DEFAULT_TTS_CONFIG.model, type: 'audio' }])));
+    const response = await post({ input: 'Hello', selectedTts: { service: 'together', model: 'minimax/speech-2.8-turbo', voice: 'English_CalmWoman' } });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: { message: 'The selected TTS model or voice is unavailable. Choose another in settings.' } });
+    expect(mocks.reserve).not.toHaveBeenCalled();
+    expect(mocks.generate).not.toHaveBeenCalled();
+  });
 });

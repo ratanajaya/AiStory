@@ -110,7 +110,7 @@ export function TtsSettingsSection({ actorKind = 'user', scope = 'actor', value,
     </select></label>
     <label className="block text-sm">Speech model<select aria-label="Speech model" className={fieldClass} value={config.model} disabled={!ready || loading || saving} onChange={event => { const next = models.find(item => item.id === event.target.value); change({ ...config, model: event.target.value, voice: next?.defaultVoice ?? '' }); }}>
       <option value="">{loading ? 'Loading models...' : 'Select a model'}</option>
-      {config.model && !model && <option value={config.model}>{config.model}{loading ? '' : ' (unavailable)'}</option>}
+      {config.model && !model && <option value={config.model} disabled>{config.model}{loading ? '' : ' (unavailable)'}</option>}
       {models.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
     </select></label>
     <label className="block text-sm">Voice<select aria-label="Voice" className={fieldClass} value={config.voice} disabled={!model || loading || saving} onChange={event => change({ ...config, voice: event.target.value })}>

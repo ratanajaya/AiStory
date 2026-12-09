@@ -65,4 +65,19 @@ describe('TTS settings UI', () => {
     expect((screen.getByText('Test voice') as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText('Save your API key changes before testing a voice.')).toBeTruthy();
   });
+  it('marks a saved dedicated-only model unavailable and requires a serverless selection', async () => {
+    const selectedTts = { service: 'together' as const, model: 'minimax/speech-2.8-turbo', voice: 'English_CalmWoman' };
+    mocks.fetcher.mockImplementation(async (url: string) => url.includes('/models/')
+      ? { models: [{ id: DEFAULT_TTS_CONFIG.model, label: 'Kokoro', defaultVoice: 'af_nicole', voices: [{ id: 'af_nicole', label: 'Nicole' }] }] }
+      : { selectedTts });
+    render(<TtsSettingsSection />);
+    await screen.findByText('minimax/speech-2.8-turbo (unavailable)');
+    expect((screen.getByLabelText('Speech model') as HTMLSelectElement).value).toBe(selectedTts.model);
+    expect((screen.getByText('minimax/speech-2.8-turbo (unavailable)') as HTMLOptionElement).disabled).toBe(true);
+    expect((screen.getByText('Test voice') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByText('Save voice') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Speech model'), { target: { value: DEFAULT_TTS_CONFIG.model } });
+    expect((screen.getByLabelText('Voice') as HTMLSelectElement).value).toBe('af_nicole');
+    expect((screen.getByText('Test voice') as HTMLButtonElement).disabled).toBe(false);
+  });
 });
