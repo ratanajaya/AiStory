@@ -1,0 +1,17 @@
+In this session we won't be making code changes. I want you to write down the plan in artifacts inside docs folder. You may also use sketches to illustrate your design.
+
+PROBLEM:
+The way book writing loop currently work still require plenty of creative drive from the user Let's say the user want to move the story from point A to point B, where it's long enough to require multiple segments to accomplish, the user will have to decide and write what they want to happen in every single segment, one by one.
+
+GOAL:
+Without making any change to the current workflow, I want to add a higher layer of writing where with a single user prompt result in multiple, coherent story segments.
+
+An agentic AI may write the outlines, use the existing, segment generation mechanism, review the
+
+Or maybe something simpler. I'm open to suggestion on how it's implemented. 
+
+EXAMPLE:
+User's high-level prompt:
+"Robert gather all of his 20 men and they embark into the desert to hunt down Glanton. His party fight of several ambushes along the way. The journey take one month. Only 5 people remains when he come face to face with Glanton. (End with Robert approaching Glanton).'
+
+The AI decide how many segments it's going to take. What happens during the journey, How each battles went, etc.
