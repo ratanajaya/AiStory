@@ -10,11 +10,13 @@ import { normalizeLongTermMemoryState } from '@/lib/bookMemory';
 import {
   ARC_LIMITS,
   applyPlanEdit,
+  isBeatWritten,
   lockedBeatCount,
   parseArcDraftRef,
   parseArcPlanContent,
   parseArcText,
   withDerivedArcStatus,
+  type ArcDraftRef,
 } from '@/lib/storyArc';
 import { ArcGenerationError, planArc } from '@/lib/storyArcGeneration';
 import { ARC_CHANGED_MESSAGE, findArcBook, mutateArcDraft, writeArcDraft } from '@/lib/storyArcStore';
@@ -33,15 +35,14 @@ const persistPlan = guardGuestMutation(async (options: {
   anchorSegmentId: string | null;
   plan: ArcPlan;
   prompt: string;
+  checks: boolean;
 }) => {
   const now = new Date().toISOString();
   if (options.base) {
-    const saved = await writeArcDraft(options.bookId, options.actor, options.base, {
-      ...options.base,
-      plan: options.plan,
-      status: 'planned',
-      pausedReason: null,
-    });
+    // A replan keeps the written beats before it, so the draft resumes paused.
+    const next = { ...options.base, plan: options.plan, pausedReason: null };
+    const saved = await writeArcDraft(options.bookId, options.actor, options.base,
+      withDerivedArcStatus(next, lockedBeatCount(options.plan) === 0 ? 'planned' : 'paused'));
     return saved ? NextResponse.json(saved) : errorResponseFromMessage(ARC_CHANGED_MESSAGE, 409);
   }
 
@@ -50,7 +51,7 @@ const persistPlan = guardGuestMutation(async (options: {
     revision: 0,
     status: 'planned',
     prompt: options.prompt,
-    checks: false,
+    checks: options.checks,
     anchorSegmentId: options.anchorSegmentId,
     plan: options.plan,
     pausedReason: null,
@@ -71,52 +72,93 @@ const persistPlan = guardGuestMutation(async (options: {
   return NextResponse.json(draft);
 });
 
+type PlanRequest =
+  | { kind: 'create'; prompt: string; checks: boolean }
+  | { kind: 'redraft'; ref: ArcDraftRef; note: string }
+  | { kind: 'replan'; ref: ArcDraftRef; fromBeatId: string; note: string | null };
+
+function parsePlanRequest(body: unknown): PlanRequest | string {
+  const value = (body ?? {}) as Record<string, unknown>;
+  if (value.draftId === undefined) {
+    const prompt = parseArcText(value.prompt, ARC_LIMITS.prompt);
+    if (!prompt) return `Describe the arc in up to ${ARC_LIMITS.prompt} characters.`;
+    if (value.checks !== undefined && typeof value.checks !== 'boolean') return 'checks must be a boolean.';
+    return { kind: 'create', prompt, checks: value.checks === true };
+  }
+
+  const ref = parseArcDraftRef(value);
+  if (value.fromBeatId !== undefined) {
+    // The note is optional; a blank one counts as none.
+    const rawNote = value.note ?? '';
+    const note = typeof rawNote === 'string' && rawNote.trim() ? parseArcText(rawNote, ARC_LIMITS.note) : null;
+    const invalidNote = typeof rawNote !== 'string' || (rawNote.trim() !== '' && !note);
+    if (!ref || typeof value.fromBeatId !== 'string' || !value.fromBeatId || invalidNote) {
+      return `A replan needs the draft id, its revision, the segment to replan from and an optional note of up to ${ARC_LIMITS.note} characters.`;
+    }
+    return { kind: 'replan', ref, fromBeatId: value.fromBeatId, note };
+  }
+
+  const note = parseArcText(value.note, ARC_LIMITS.note);
+  if (!ref || !note) return `A redraft needs the draft id, its revision and a note of up to ${ARC_LIMITS.note} characters.`;
+  return { kind: 'redraft', ref, note };
+}
+
+/** Checks the stored draft allows the redraft or replan; returns the replan's start index. */
+function checkRevision(current: ArcDraft | null, input: Exclude<PlanRequest, { kind: 'create' }>) {
+  if (!current || current.id !== input.ref.draftId || current.revision !== input.ref.revision) {
+    return errorResponseFromMessage(ARC_CHANGED_MESSAGE, 409);
+  }
+  if (current.plan.beats.some((beat) => beat.status === 'writing')) {
+    return errorResponseFromMessage('A segment is still being written.', 409);
+  }
+  if (input.kind === 'redraft') {
+    return lockedBeatCount(current.plan) > 0
+      ? errorResponseFromMessage('Redraft is available until the first segment is written. Use Replan from here instead.', 409)
+      : null;
+  }
+  const index = current.plan.beats.findIndex((beat) => beat.id === input.fromBeatId);
+  if (index === -1) return errorResponseFromMessage('Segment not found in the arc draft.', 404);
+  if (current.plan.beats.slice(0, index).some((beat) => !isBeatWritten(beat))) {
+    return errorResponseFromMessage('The segments before this one must be written first.', 409);
+  }
+  return index;
+}
+
+// Creates a draft from a prompt, redrafts an unwritten plan with a note, or
+// replans from a beat: the beats before it stay as written and the planner
+// rewrites the rest, starting from the ledger values they observed.
 export async function POST(request: Request, { params }: Params) {
   try {
     const actor = await getActor();
     if (!actor) return errorResponseFromMessage('Unauthorized', 401);
 
-    const body = await request.json().catch(() => null);
-    const isRedraft = body?.draftId !== undefined;
-    const ref = isRedraft ? parseArcDraftRef(body) : null;
-    const note = isRedraft ? parseArcText(body?.note, ARC_LIMITS.note) : null;
-    const prompt = isRedraft ? null : parseArcText(body?.prompt, ARC_LIMITS.prompt);
-    if (isRedraft && (!ref || !note)) {
-      return errorResponseFromMessage(`A redraft needs the draft id, its revision and a note of up to ${ARC_LIMITS.note} characters.`, 400);
-    }
-    if (!isRedraft && !prompt) {
-      return errorResponseFromMessage(`Describe the arc in up to ${ARC_LIMITS.prompt} characters.`, 400);
-    }
+    const input = parsePlanRequest(await request.json().catch(() => null));
+    if (typeof input === 'string') return errorResponseFromMessage(input, 400);
 
     const { id } = await params;
     const book = await findArcBook(id, actor);
     if (!book) return errorResponseFromMessage('Book not found', 404);
     const current = book.arcDraft ?? null;
-    if (!isRedraft && current) {
-      return errorResponseFromMessage('This book already has an arc draft. Accept or discard it first.', 409);
-    }
-    if (isRedraft) {
-      if (!current || current.id !== ref!.draftId || current.revision !== ref!.revision) {
-        return errorResponseFromMessage(ARC_CHANGED_MESSAGE, 409);
-      }
-      if (current.plan.beats.some((beat) => beat.status === 'writing')) {
-        return errorResponseFromMessage('A segment is still being written.', 409);
-      }
-      if (lockedBeatCount(current.plan) > 0) {
-        return errorResponseFromMessage('Redraft is available until the first segment is written. Discard the draft to start over.', 409);
-      }
+    let fromBeatIndex: number | null = null;
+    if (input.kind === 'create') {
+      if (current) return errorResponseFromMessage('This book already has an arc draft. Accept or discard it first.', 409);
+    } else {
+      const checked = checkRevision(current, input);
+      if (checked instanceof Response) return checked;
+      fromBeatIndex = checked;
     }
 
     const template = await getMergedTemplate(book.templateId, actor);
     if (!template) return errorResponseFromMessage('Book template not found', 404);
 
-    const arcPrompt = current?.prompt ?? prompt!;
+    const arcPrompt = current?.prompt ?? (input.kind === 'create' ? input.prompt : '');
     const plan = await planArc({
       book: { ...book, longTermMemory: normalizeLongTermMemoryState(book.longTermMemory) },
       template,
       prompt: arcPrompt,
       currentPlan: current?.plan ?? null,
-      note,
+      note: input.kind === 'create' ? null : input.note,
+      fromBeatIndex,
       request,
     });
 
@@ -127,6 +169,7 @@ export async function POST(request: Request, { params }: Params) {
       anchorSegmentId: book.storySegments.at(-1)?.id ?? null,
       plan,
       prompt: arcPrompt,
+      checks: input.kind === 'create' && input.checks,
     });
   } catch (error) {
     if (error instanceof ArcGenerationError) {

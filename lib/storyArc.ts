@@ -1,6 +1,8 @@
 import type {
   ArcBeat,
+  ArcBeatCheck,
   ArcBeatVersion,
+  ArcCheckVerdict,
   ArcDraft,
   ArcDraftStatus,
   ArcLedgerItem,
@@ -79,8 +81,23 @@ export function parseArcPlanContent(value: unknown): Result<ArcPlanContent> {
     });
   }
 
+  const beats = parsePlanBeats(value.beats);
+  if (!beats.ok) return beats;
+
+  const plannerNote = text(value.plannerNote, ARC_LIMITS.plannerNote);
+  return ok({
+    title: text(value.title, ARC_LIMITS.title),
+    destination: text(value.destination, ARC_LIMITS.destination),
+    stopAt: text(value.stopAt, ARC_LIMITS.stopAt),
+    ledger,
+    beats: beats.value,
+    ...(plannerNote && { plannerNote }),
+  });
+}
+
+function parsePlanBeats(value: unknown[]): Result<ArcPlanBeat[]> {
   const beats: ArcPlanBeat[] = [];
-  for (const beat of value.beats) {
+  for (const beat of value) {
     if (!isRecord(beat)) return fail('Every beat must be an object.');
     if (!Array.isArray(beat.stateAfter)) return fail('Every beat needs a stateAfter array.');
     const stateAfter: ArcLedgerValue[] = [];
@@ -97,16 +114,7 @@ export function parseArcPlanContent(value: unknown): Result<ArcPlanContent> {
       stateAfter,
     });
   }
-
-  const plannerNote = text(value.plannerNote, ARC_LIMITS.plannerNote);
-  return ok({
-    title: text(value.title, ARC_LIMITS.title),
-    destination: text(value.destination, ARC_LIMITS.destination),
-    stopAt: text(value.stopAt, ARC_LIMITS.stopAt),
-    ledger,
-    beats,
-    ...(plannerNote && { plannerNote }),
-  });
+  return ok(beats);
 }
 
 const isBlank = (value: string | null | undefined) => _util.isNullOrWhitespace(value);
@@ -251,26 +259,62 @@ export function applyPlanEdit(current: ArcPlan, edited: ArcPlanContent): Result<
   }
 
   const unlocked = normalizeArcPlan({ ...edited, beats: edited.beats.slice(locked) });
-  const lockedIds = new Set(current.beats.slice(0, locked).map((beat) => beat.id));
-  // Re-key any unlocked beat that collides with a locked id.
-  let counter = 1;
-  const taken = new Set([...lockedIds, ...unlocked.beats.map((beat) => beat.id)]);
-  const unlockedBeats = unlocked.beats.map((beat) => {
-    if (!lockedIds.has(beat.id)) return beat;
-    while (taken.has(`beat-n${counter}`)) counter++;
-    const id = `beat-n${counter}`;
-    taken.add(id);
-    return { ...beat, id };
-  });
-
   const plan: ArcPlan = {
     ...unlocked,
     plannerNote: current.plannerNote,
-    beats: [...current.beats.slice(0, locked), ...unlockedBeats],
+    beats: appendBeats(current.beats.slice(0, locked), unlocked.beats),
   };
   if (!plan.plannerNote) delete plan.plannerNote;
   const errors = validateArcPlan(plan);
   return errors.length ? fail(errors.join(' ')) : ok(plan);
+}
+
+/** kept followed by added, re-keying any added beat whose id collides with a kept one. */
+function appendBeats(kept: ArcBeat[], added: ArcBeat[]): ArcBeat[] {
+  const keptIds = new Set(kept.map((beat) => beat.id));
+  const taken = new Set([...keptIds, ...added.map((beat) => beat.id)]);
+  let counter = 1;
+  return [...kept, ...added.map((beat) => {
+    if (!keptIds.has(beat.id)) return beat;
+    while (taken.has(`beat-n${counter}`)) counter++;
+    const id = `beat-n${counter}`;
+    taken.add(id);
+    return { ...beat, id };
+  })];
+}
+
+/**
+ * The plan a replan from fromIndex produces: the beats before it exactly as
+ * stored, then the planner's beats as fresh pending beats (the old prose from
+ * fromIndex on is dropped). Once beats are kept, the ledger keeps its ids and
+ * start values; labels and targets may change. Returns the plan and every rule
+ * it breaks, so the planner can be asked to fix them.
+ */
+export function mergeReplan(current: ArcPlan, fromIndex: number, content: ArcPlanContent): { plan: ArcPlan; errors: string[] } {
+  const kept = current.beats.slice(0, fromIndex);
+  const errors: string[] = [];
+  let ledger = content.ledger;
+  if (kept.length > 0) {
+    const revisedIds = content.ledger.map((item) => item.id);
+    const sameIds = revisedIds.length === current.ledger.length && current.ledger.every((item) => revisedIds.includes(item.id));
+    if (!sameIds) {
+      errors.push(`The ledger must keep exactly these ids, because ${kept.length} segment${kept.length === 1 ? ' is' : 's are'} already written: ${current.ledger.map((item) => item.id).join(', ')}.`);
+    }
+    ledger = current.ledger.map((item) => {
+      const revised = content.ledger.find((candidate) => candidate.id === item.id);
+      return { ...item, label: revised?.label || item.label, target: revised?.target || item.target };
+    });
+  }
+  if (content.beats.length === 0) errors.push('Plan at least one segment.');
+  if (kept.length + content.beats.length > ARC_LIMITS.beats) {
+    errors.push(`Plan at most ${ARC_LIMITS.beats - kept.length} segments after the ${kept.length} written ones.`);
+  }
+
+  // Ids of replaced beats whose direction is unchanged carry over.
+  const fresh = normalizeArcPlan({ ...content, ledger }, { ...current, beats: current.beats.slice(fromIndex) });
+  const plan: ArcPlan = { ...fresh, beats: appendBeats(kept, fresh.beats) };
+  errors.push(...validateArcPlan(plan));
+  return { plan, errors };
 }
 
 //#endregion
@@ -286,6 +330,18 @@ export const isBeatWritten = (beat: ArcBeat) =>
   (beat.status === 'written' || beat.status === 'stale') && selectedArcVersion(beat) !== null;
 
 export const nextPendingBeatIndex = (plan: ArcPlan) => plan.beats.findIndex((beat) => beat.status === 'pending');
+
+/** The ledger values a beat ends with: what its checked prose showed, else what the plan says. */
+export const beatEndState = (beat: ArcBeat): ArcLedgerValue[] =>
+  selectedArcVersion(beat)?.check?.observedState ?? beat.stateAfter;
+
+/** The ledger values the story holds when beat beatIndex begins. */
+export const arcStateBefore = (plan: ArcPlan, beatIndex: number): ArcLedgerValue[] => beatIndex <= 0
+  ? plan.ledger.map((item) => ({ ledgerId: item.id, value: item.start }))
+  : beatEndState(plan.beats[beatIndex - 1]);
+
+/** Calls one beat costs: its narration, plus a check when checks are on (automatic retries not counted). */
+export const arcCallsPerBeat = (checks: boolean) => checks ? 2 : 1;
 
 /** Leading beats that could be accepted right now. */
 export const acceptableBeatCount = (plan: ArcPlan) => {
@@ -321,7 +377,8 @@ const replaceBeat = (plan: ArcPlan, index: number, beat: ArcBeat): ArcPlan => ({
 export type ArcDraftAction =
   | { action: 'pause'; reason: string | null }
   | { action: 'resume' }
-  | { action: 'rewriteFrom'; beatId: string };
+  | { action: 'rewriteFrom'; beatId: string }
+  | { action: 'setChecks'; checks: boolean };
 
 export function parseArcDraftAction(value: unknown): ArcDraftAction | null {
   if (!isRecord(value)) return null;
@@ -333,10 +390,14 @@ export function parseArcDraftAction(value: unknown): ArcDraftAction | null {
   if (value.action === 'rewriteFrom' && typeof value.beatId === 'string' && value.beatId) {
     return { action: 'rewriteFrom', beatId: value.beatId };
   }
+  if (value.action === 'setChecks' && typeof value.checks === 'boolean') return { action: 'setChecks', checks: value.checks };
   return null;
 }
 
 export function applyArcDraftAction(draft: ArcDraft, action: ArcDraftAction): Result<ArcDraft> {
+  // The runner reads the setting before each check, so it may change at any time.
+  if (action.action === 'setChecks') return ok({ ...draft, checks: action.checks });
+
   if (action.action === 'pause') {
     // A beat still marked as writing lost its stream (pause, error or reload).
     const plan: ArcPlan = {
@@ -448,8 +509,11 @@ export function applyArcBeatAction(draft: ArcDraft, beatId: string, action: ArcB
       if (beat.status === 'writing') return fail('This segment is still being written.', 409);
       if (writingElsewhere) return fail('Pause writing before changing earlier segments.', 409);
       if (action.versionIndex < 0 || action.versionIndex >= beat.versions.length) return fail('Version not found.', 404);
+      // An edit invalidates the version's continuity check.
       const versions = action.action === 'editVersion'
-        ? beat.versions.map((version, versionIndex) => versionIndex === action.versionIndex ? { ...version, content: action.content } : version)
+        ? beat.versions.map((version, versionIndex) => versionIndex === action.versionIndex && version.content !== action.content
+          ? { ...version, content: action.content, check: null }
+          : version)
         : beat.versions;
       const updated: ArcBeat = { ...beat, versions, selectedVersion: action.versionIndex };
       const changed = updated.selectedVersion !== beat.selectedVersion || versions[action.versionIndex].content !== beat.versions[action.versionIndex].content;
@@ -465,6 +529,148 @@ export function applyArcBeatAction(draft: ArcDraft, beatId: string, action: ArcB
       return ok({ ...draft, plan: replaceBeat(draft.plan, index, { ...beat, status: 'written', staleSinceBeatId: null }) });
     }
   }
+}
+
+//#endregion
+
+//#region Continuity checks
+
+export const ARC_CHECK_LIMITS = { issues: 6, issue: 200 } as const;
+export const ARC_REBALANCE_FAILED = 'Could not rebalance remaining beats';
+export const ARC_FINAL_TARGETS_MISSED = 'The final segment does not reach the ledger targets.';
+
+const verdicts: readonly ArcCheckVerdict[] = ['on_track', 'drift', 'off_track'];
+
+export interface ArcCheckOutput {
+  verdict: ArcCheckVerdict;
+  issues: string[];
+  observedState: ArcLedgerValue[];
+  // null when the checker returned beats that cannot be parsed.
+  remainingBeats: ArcPlanBeat[] | null;
+}
+
+/**
+ * Normalizes the checker's output for the beat it checked. Observed values
+ * are kept in ledger order; a value the checker left out carries the planned
+ * value forward, as the checker is told to do.
+ */
+export function parseArcCheckOutput(value: unknown, plan: ArcPlan, beatIndex: number): Result<ArcCheckOutput> {
+  if (!isRecord(value)) return fail('The check must be an object.');
+  const verdict = verdicts.find((candidate) => candidate === value.verdict);
+  if (!verdict) return fail('The check has no valid verdict.');
+
+  const issues = (Array.isArray(value.issues) ? value.issues : [])
+    .map((issue) => text(issue, ARC_CHECK_LIMITS.issue))
+    .filter(Boolean)
+    .slice(0, ARC_CHECK_LIMITS.issues);
+
+  const observed = new Map<string, string>();
+  for (const entry of Array.isArray(value.observedState) ? value.observedState : []) {
+    if (!isRecord(entry)) continue;
+    const id = text(entry.ledgerId);
+    const observedValue = text(entry.value, ARC_LIMITS.ledgerValue);
+    if (observedValue && !observed.has(id)) observed.set(id, observedValue);
+  }
+  const planned = plan.beats[beatIndex]?.stateAfter ?? [];
+  const observedState = plan.ledger.map((item) => ({
+    ledgerId: item.id,
+    value: observed.get(item.id) ?? planned.find((entry) => entry.ledgerId === item.id)?.value ?? '',
+  }));
+
+  const remaining = Array.isArray(value.remainingBeats) ? parsePlanBeats(value.remainingBeats) : null;
+  return ok({ verdict, issues, observedState, remainingBeats: remaining?.ok ? remaining.value : null });
+}
+
+/**
+ * The beat a check may run on. Only the selected version of a written beat
+ * can be checked, after every earlier beat is written, and never while a beat
+ * is being written.
+ */
+export function findCheckableBeat(draft: ArcDraft, beatId: string, versionIndex: number): Result<number> {
+  if (draft.plan.beats.some((beat) => beat.status === 'writing')) return fail('A segment is still being written.', 409);
+  const index = draft.plan.beats.findIndex((beat) => beat.id === beatId);
+  if (index === -1) return fail('Segment not found in the arc draft.', 404);
+  const beat = draft.plan.beats[index];
+  if (versionIndex < 0 || versionIndex >= beat.versions.length) return fail('Version not found.', 404);
+  if (!isBeatWritten(beat)) return fail('This segment is not written yet.', 409);
+  if (versionIndex !== beat.selectedVersion) return fail('Only the selected version can be checked.', 409);
+  if (draft.plan.beats.slice(0, index).some((earlier) => !isBeatWritten(earlier))) {
+    return fail('The segments before this one must be written first.', 409);
+  }
+  return ok(index);
+}
+
+/** Whether a drift found in beat beatIndex may revise the beats after it: only when none of them is written. */
+export const canRebalanceAfter = (plan: ArcPlan, beatIndex: number) =>
+  plan.beats.slice(beatIndex + 1).every((beat) => beat.status === 'pending');
+
+const beatContent = ({ id, title, purpose, direction, stateAfter }: ArcPlanBeat) => ({ id, title, purpose, direction, stateAfter });
+
+/**
+ * Replaces the unwritten beats after beatIndex with the checker's revision,
+ * when the plan it yields is valid starting from the observed state: every
+ * ledger value is recorded and the final segment reaches the targets. A
+ * revised beat that keeps its id keeps its earlier versions, until the first
+ * new beat, so beats with prose stay a prefix of the plan.
+ */
+function rebalanceAfter(
+  plan: ArcPlan,
+  beatIndex: number,
+  observedState: ArcLedgerValue[],
+  revised: ArcPlanBeat[] | null,
+): Result<{ plan: ArcPlan; adjusted: boolean }> {
+  const remaining = plan.beats.slice(beatIndex + 1);
+  // The final segment has nothing after it to absorb a drift.
+  const proposed = remaining.length === 0 ? [] : revised;
+  if (!proposed || (remaining.length > 0 && proposed.length === 0)) return fail(ARC_REBALANCE_FAILED, 422);
+
+  const kept = plan.beats.slice(0, beatIndex + 1);
+  const normalized = normalizeArcPlan({ ...toArcPlanContent(plan), beats: proposed }, { ...plan, beats: remaining }).beats;
+  const previousById = new Map(remaining.map((beat) => [beat.id, beat]));
+  let carryVersions = true;
+  const tail = appendBeats(kept, normalized).slice(kept.length).map((beat) => {
+    const previous = previousById.get(beat.id);
+    if (!carryVersions || !previous?.versions.length) {
+      carryVersions = false;
+      return beat;
+    }
+    return { ...beat, versions: previous.versions, selectedVersion: previous.selectedVersion };
+  });
+
+  const fromObserved = [...plan.beats.slice(0, beatIndex), { ...plan.beats[beatIndex], stateAfter: observedState }, ...tail];
+  if (validateArcPlan({ ...plan, beats: fromObserved }).length > 0) {
+    return fail(remaining.length === 0 ? ARC_FINAL_TARGETS_MISSED : ARC_REBALANCE_FAILED, 422);
+  }
+  const adjusted = JSON.stringify(tail.map(beatContent)) !== JSON.stringify(remaining.map(beatContent));
+  return ok({ plan: { ...plan, beats: [...kept, ...tail] }, adjusted });
+}
+
+/**
+ * Records a check on the beat's selected version. On drift, the unwritten
+ * beats after it are revised when possible; a revision that fails validation
+ * is never applied, and the verdict becomes off_track instead. A drift with
+ * written beats after it is recorded without changing the plan.
+ */
+export function applyArcCheck(draft: ArcDraft, beatIndex: number, output: ArcCheckOutput): { draft: ArcDraft; check: ArcBeatCheck } {
+  let plan = draft.plan;
+  let verdict = output.verdict;
+  const issues = [...output.issues];
+  let adjusted = false;
+  if (verdict === 'drift' && canRebalanceAfter(plan, beatIndex)) {
+    const rebalanced = rebalanceAfter(plan, beatIndex, output.observedState, output.remainingBeats);
+    if (rebalanced.ok) {
+      plan = rebalanced.value.plan;
+      adjusted = rebalanced.value.adjusted;
+    } else {
+      verdict = 'off_track';
+      issues.push(rebalanced.message);
+    }
+  }
+
+  const check: ArcBeatCheck = { verdict, issues, observedState: output.observedState, adjusted };
+  const beat = plan.beats[beatIndex];
+  const versions = beat.versions.map((version, index) => index === beat.selectedVersion ? { ...version, check } : version);
+  return { draft: { ...draft, plan: replaceBeat(plan, beatIndex, { ...beat, versions }) }, check };
 }
 
 //#endregion
@@ -497,6 +703,18 @@ export function buildDraftBook<T extends Book>(book: T, draft: Pick<ArcDraft, 'p
     pairs.push(...draftPair(beat, version, `arc-${beat.id}-direction`, `arc-${beat.id}-prose`));
   }
   return { ...book, storySegments: [...book.storySegments, ...pairs] };
+}
+
+/**
+ * The story an Enhance of beat beatIndex works in: the draft book before it,
+ * then the beat's own direction. The enhancer appends the prose it edits.
+ */
+export function buildBeatContextBook<T extends Book>(book: T, draft: Pick<ArcDraft, 'plan'>, beatIndex: number): T {
+  const base = buildDraftBook(book, draft, beatIndex);
+  const beat = draft.plan.beats[beatIndex];
+  if (!beat) return base;
+  const direction: StorySegment = { id: `arc-${beat.id}-direction`, day: 0, role: 'user', content: beat.direction, narrationMode: 'outline' };
+  return { ...base, storySegments: [...base.storySegments, direction] };
 }
 
 /**

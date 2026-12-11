@@ -3,7 +3,7 @@
 import { Button } from '@/components/Button';
 import { ConfirmPopover } from '@/components/ConfirmPopover';
 import type { ArcDraft } from '@/types';
-import { acceptableBeatCount, nextPendingBeatIndex } from '@/lib/storyArc';
+import { acceptableBeatCount, beatEndState, nextPendingBeatIndex } from '@/lib/storyArc';
 
 export default function ArcDraftStrip(props: {
   draft: ArcDraft;
@@ -22,8 +22,10 @@ export default function ArcDraftStrip(props: {
   const writingIndex = plan.beats.findIndex((beat) => beat.status === 'writing');
   const hasPending = nextPendingBeatIndex(plan) >= 0;
   const lastWritten = acceptable > 0 ? plan.beats[acceptable - 1] : null;
+  // Where the story stands: the checked values when the last written segment was checked.
+  const endState = lastWritten ? beatEndState(lastWritten) : [];
   const ledger = lastWritten
-    ? plan.ledger.map((item) => `${item.label || item.id} ${lastWritten.stateAfter.find((entry) => entry.ledgerId === item.id)?.value ?? '?'}`).join(' · ')
+    ? plan.ledger.map((item) => `${item.label || item.id} ${endState.find((entry) => entry.ledgerId === item.id)?.value ?? '?'}`).join(' · ')
     : '';
   const staleThrough = (count: number) => plan.beats.slice(0, count).filter((beat) => beat.status === 'stale').length;
   const idle = !props.running && !props.busy;
@@ -58,7 +60,7 @@ export default function ArcDraftStrip(props: {
         <div className="min-w-0 text-xs">
           <div className="truncate font-semibold">Arc draft · {plan.title}</div>
           <div className="text-muted-foreground">
-            {status}{ledger && ` · ${ledger}`} · book locked until you accept or discard
+            {status}{ledger && ` · ${ledger}`}{props.draft.checks && ' · checks on'} · book locked until you accept or discard
           </div>
           {!props.running && props.draft.pausedReason && <div className="text-amber-500">{props.draft.pausedReason}</div>}
         </div>

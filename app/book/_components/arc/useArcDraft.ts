@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ArcDraft, ArcPlanContent, Book, LlmConfig, StorySegment, Template } from '@/types';
+import type { ArcBeatCheck, ArcDraft, ArcPlanContent, Book, LlmConfig, StorySegment, Template } from '@/types';
 import type { BookUIModel } from '@/types/extendedTypes';
 import type { StatusBarProps } from '@/app/book/_components/StatusBar';
 import { useFetcher } from '@/components/FetcherProvider';
@@ -20,6 +20,17 @@ export interface ArcLiveBeat {
 export type ArcBusy = 'planning' | 'saving' | 'accepting' | null;
 
 type BeatAction = Record<string, unknown> & { action: string };
+type RequestResult<T> = { ok: true; value: T } | { ok: false; message: string };
+type CheckResponse = ArcBeatCheck & { draft: ArcDraft };
+type WriteResult = { ok: boolean; aborted: boolean; reason?: string };
+
+const checkStatusText = (position: number, check: ArcBeatCheck) => {
+  if (check.verdict === 'on_track') return `Arc segment ${position} is on track`;
+  if (check.verdict === 'drift') return check.adjusted
+    ? `Arc segment ${position} drifted; the segments after it were adjusted`
+    : `Arc segment ${position} drifted from the plan`;
+  return `Arc segment ${position} is off track`;
+};
 
 /**
  * Runs an arc draft: plans it, narrates each pending beat through the
@@ -80,20 +91,28 @@ export default function useArcDraft(options: {
     return run;
   }, []);
 
-  const request = useCallback(async <T,>(url: string, init: { method: string; body?: unknown; errorMessage?: string; silent?: boolean }): Promise<T | null> => {
+  const send = useCallback(async <T,>(url: string, init: { method: string; body?: unknown; errorMessage?: string; silent?: boolean }): Promise<RequestResult<T>> => {
     try {
-      return await fetcher<T>(url, {
-        method: init.method,
-        headers: init.body === undefined ? undefined : { 'Content-Type': 'application/json' },
-        body: init.body === undefined ? undefined : JSON.stringify(init.body),
-        errorMessage: init.errorMessage,
-        silent: init.silent,
-      });
+      return {
+        ok: true,
+        value: await fetcher<T>(url, {
+          method: init.method,
+          headers: init.body === undefined ? undefined : { 'Content-Type': 'application/json' },
+          body: init.body === undefined ? undefined : JSON.stringify(init.body),
+          errorMessage: init.errorMessage,
+          silent: init.silent,
+        }),
+      };
     } catch (error) {
       if ((error as { statusCode?: number })?.statusCode === 409) await reloadDraft();
-      return null;
+      return { ok: false, message: error instanceof Error ? error.message : 'Request failed' };
     }
   }, [fetcher, reloadDraft]);
+
+  const request = useCallback(async <T,>(url: string, init: Parameters<typeof send>[1]): Promise<T | null> => {
+    const result = await send<T>(url, init);
+    return result.ok ? result.value : null;
+  }, [send]);
 
   const draftMutation = useCallback((path: string, method: string, body: Record<string, unknown>, errorMessage: string, silent = false) =>
     enqueue(async () => {
@@ -127,7 +146,7 @@ export default function useArcDraft(options: {
   }, [options.ready, bookId, book.arcDraft, patchDraft, setDraft]);
 
   /** Streams one beat and saves it as a new version. Returns false when it did not finish. */
-  const writeBeat = useCallback(async (beatId: string, restore: 'pending' | 'written'): Promise<{ ok: boolean; aborted: boolean; reason?: string }> => {
+  const writeBeat = useCallback(async (beatId: string, restore: 'pending' | 'written'): Promise<WriteResult> => {
     const activeTemplate = templateRef.current;
     if (!activeTemplate) return { ok: false, aborted: false, reason: 'The template is not loaded.' };
     const started = await patchBeat(beatId, { action: 'start' });
@@ -191,6 +210,56 @@ export default function useArcDraft(options: {
     }
   }, [onStatusChange, patchBeat, showAlert]);
 
+  /**
+   * Checks the beat's selected version. The server reads the prose from the
+   * stored draft and may revise the unwritten beats after it. Pause does not
+   * abort a check, because its result carries the next revision; the runner
+   * stops once it returns.
+   */
+  const checkBeat = useCallback((beatId: string) => enqueue(async (): Promise<RequestResult<ArcBeatCheck>> => {
+    const current = draftRef.current;
+    const index = current?.plan.beats.findIndex((beat) => beat.id === beatId) ?? -1;
+    if (!current || index < 0) return { ok: false, message: 'The segment is no longer in the draft.' };
+    onStatusChange({ loading: true, text: `Checking arc segment ${index + 1} of ${current.plan.beats.length}...` });
+    const result = await send<CheckResponse>(`/api/books/${bookId}/arc/checkpoint`, {
+      method: 'POST',
+      body: { draftId: current.id, revision: current.revision, beatId, versionIndex: current.plan.beats[index].selectedVersion },
+      errorMessage: 'The continuity check failed',
+    });
+    window.dispatchEvent(new Event('aistory:usage'));
+    if (!result.ok) {
+      onStatusChange({ loading: false, text: 'Continuity check failed' });
+      return result;
+    }
+    const { draft: saved, ...check } = result.value;
+    setDraft(saved);
+    onStatusChange({ loading: false, text: checkStatusText(index + 1, check) });
+    return { ok: true, value: check };
+  }), [bookId, enqueue, onStatusChange, send, setDraft]);
+
+  /**
+   * Writes a beat and, with checks on, checks it. An off-track beat is
+   * written once more automatically; if it is still off track, both versions
+   * are kept and the result asks the caller to stop.
+   */
+  const writeChecked = useCallback(async (beatId: string, restore: 'pending' | 'written'): Promise<WriteResult> => {
+    let result = await writeBeat(beatId, restore);
+    for (let attempt = 0; result.ok && draftRef.current?.checks; attempt++) {
+      const position = (draftRef.current?.plan.beats.findIndex((beat) => beat.id === beatId) ?? -1) + 1;
+      const checked = await checkBeat(beatId);
+      if (!checked.ok) {
+        return { ok: false, aborted: false, reason: `Segment ${position} was written, but its continuity check failed: ${checked.message}` };
+      }
+      if (checked.value.verdict !== 'off_track') break;
+      if (attempt > 0) {
+        return { ok: false, aborted: false, reason: `Segment ${position} is still off track after a retry. Both versions are kept; see the issues on its card.` };
+      }
+      if (pauseRequested.current) return { ok: false, aborted: true };
+      result = await writeBeat(beatId, 'written');
+    }
+    return result;
+  }, [checkBeat, writeBeat]);
+
   const withRunner = useCallback(async (task: () => Promise<void>) => {
     if (runningRef.current) return;
     runningRef.current = true;
@@ -210,7 +279,7 @@ export default function useArcDraft(options: {
       const current = draftRef.current;
       const index = current ? nextPendingBeatIndex(current.plan) : -1;
       if (!current || index < 0) return;
-      const result = await writeBeat(current.plan.beats[index].id, 'pending');
+      const result = await writeChecked(current.plan.beats[index].id, 'pending');
       if (!result.ok) {
         await patchDraft({ action: 'pause', reason: result.reason ?? null }, true);
         return;
@@ -218,7 +287,7 @@ export default function useArcDraft(options: {
     }
     await patchDraft({ action: 'pause', reason: null }, true);
     onStatusChange({ loading: false, text: 'Arc writing paused' });
-  }), [onStatusChange, patchDraft, withRunner, writeBeat]);
+  }), [onStatusChange, patchDraft, withRunner, writeChecked]);
 
   const start = useCallback(async () => {
     if (runningRef.current) return;
@@ -232,8 +301,14 @@ export default function useArcDraft(options: {
   }, []);
 
   const tryAgain = useCallback((beatId: string) => withRunner(async () => {
-    await writeBeat(beatId, 'written');
-  }), [withRunner, writeBeat]);
+    const result = await writeChecked(beatId, 'written');
+    if (!result.ok && result.reason) onStatusChange({ loading: false, text: result.reason });
+  }), [onStatusChange, withRunner, writeChecked]);
+
+  /** Checks a written beat on request, e.g. one whose automatic check failed. Never retries. */
+  const check = useCallback((beatId: string) => withRunner(async () => {
+    await checkBeat(beatId);
+  }), [checkBeat, withRunner]);
 
   const rewriteFrom = useCallback(async (beatId: string) => {
     if (runningRef.current) return;
@@ -250,10 +325,10 @@ export default function useArcDraft(options: {
     }
   }, []);
 
-  const createPlan = useCallback((prompt: string) => withBusy('planning', async () => {
+  const createPlan = useCallback((prompt: string, checks: boolean) => withBusy('planning', async () => {
     onStatusChange({ loading: true, text: 'Drafting the arc plan...' });
     const created = await enqueue(() => request<ArcDraft>(`/api/books/${bookId}/arc/plan`, {
-      method: 'POST', body: { prompt }, errorMessage: 'Failed to draft the arc plan',
+      method: 'POST', body: { prompt, checks }, errorMessage: 'Failed to draft the arc plan',
     }));
     window.dispatchEvent(new Event('aistory:usage'));
     onStatusChange({ loading: false, text: created ? 'Arc plan drafted' : 'Arc plan failed' });
@@ -269,8 +344,20 @@ export default function useArcDraft(options: {
     return Boolean(saved);
   }), [draftMutation, onStatusChange, withBusy]);
 
+  /** Rewrites the plan from a beat on, keeping the written beats before it. The new beats are left to review. */
+  const replan = useCallback((beatId: string, note: string) => withBusy('planning', async () => {
+    onStatusChange({ loading: true, text: 'Replanning the arc...' });
+    const saved = await draftMutation('/plan', 'POST', { fromBeatId: beatId, note }, 'Failed to replan the arc');
+    window.dispatchEvent(new Event('aistory:usage'));
+    onStatusChange({ loading: false, text: saved ? 'Arc replanned' : 'Arc replan failed' });
+    return Boolean(saved);
+  }), [draftMutation, onStatusChange, withBusy]);
+
   const savePlan = useCallback((plan: ArcPlanContent) => withBusy('saving', async () =>
     Boolean(await draftMutation('/plan', 'PUT', { plan }, 'Failed to save the arc plan'))), [draftMutation, withBusy]);
+
+  const setChecks = useCallback((checks: boolean) =>
+    patchDraft({ action: 'setChecks', checks }).then(Boolean), [patchDraft]);
 
   const selectVersion = useCallback((beatId: string, versionIndex: number) =>
     patchBeat(beatId, { action: 'select', versionIndex }).then(Boolean), [patchBeat]);
@@ -319,10 +406,13 @@ export default function useArcDraft(options: {
     blocksSignIn: running || busy !== null,
     createPlan,
     redraft,
+    replan,
     savePlan,
+    setChecks,
     start,
     pause,
     tryAgain,
+    check,
     rewriteFrom,
     selectVersion,
     editVersion,

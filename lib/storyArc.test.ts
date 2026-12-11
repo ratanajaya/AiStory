@@ -3,12 +3,17 @@ import type { ArcBeat, ArcDraft, ArcPlanContent, Book, Template } from '@/types'
 import { createEmptyLongTermMemoryState } from '@/lib/bookMemory';
 import { buildBookStoryContext } from '@/lib/bookStoryContext';
 import {
+  ARC_FINAL_TARGETS_MISSED,
+  ARC_REBALANCE_FAILED,
   applyArcBeatAction,
+  applyArcCheck,
   applyArcDraftAction,
   applyPlanEdit,
   buildCommitSegments,
   buildDraftBook,
+  mergeReplan,
   normalizeArcPlan,
+  parseArcCheckOutput,
   validateArcPlan,
 } from './storyArc';
 
@@ -181,5 +186,84 @@ describe('buildCommitSegments', () => {
     ] });
     expect(buildCommitSegments(draft, null, null, 1000)).toMatchObject({ ok: false, status: 409 });
     expect(buildCommitSegments(draft, a.id, 'not-a-number', 7000)).toMatchObject({ ok: true, value: [{ id: '7000' }, { id: '7001' }] });
+  });
+});
+
+describe('mergeReplan', () => {
+  it('keeps written beats as stored, holds the ledger ids and starts, and counts written beats toward the cap', () => {
+    const [a, b, c] = baseBeats();
+    const current = draftWith([written(a, 'A'), written(b, 'B'), c]).plan;
+    const replanned = {
+      ...content([planBeat('muster', '9', '20', 'A new camp.'), planBeat('end', '5', '30')]),
+      ledger: [{ ...ledger[0], start: '99', target: '5' }, { ...ledger[1], label: 'days' }],
+    };
+    const { plan, errors } = mergeReplan(current, 2, replanned);
+    expect(errors).toEqual([]);
+    expect(plan.beats.slice(0, 2)).toEqual(current.beats.slice(0, 2));
+    // A new beat that reuses a written beat's id is re-keyed.
+    expect(plan.beats.slice(2).map((beat) => [beat.id, beat.status, beat.versions.length])).toEqual([['beat-n1', 'pending', 0], ['end', 'pending', 0]]);
+    expect(plan.ledger).toEqual([ledger[0], { ...ledger[1], label: 'days' }]);
+
+    const renamed = mergeReplan(current, 2, { ...replanned, ledger: [{ ...ledger[0], id: 'men' }, ledger[1]] });
+    expect(renamed.errors).toContainEqual(expect.stringContaining('must keep exactly these ids'));
+    const tooLong = mergeReplan(current, 2, content(Array.from({ length: 11 }, (_, index) => planBeat(`n${index}`, '5', '30'))));
+    expect(tooLong.errors).toContainEqual('Plan at most 10 segments after the 2 written ones.');
+  });
+});
+
+describe('applyArcCheck', () => {
+  const drift = (draft: ArcDraft, index: number, output: Record<string, unknown>) => {
+    const parsed = parseArcCheckOutput({ verdict: 'drift', issues: ['Two riders fell, not three.'], ...output }, draft.plan, index);
+    if (!parsed.ok) throw new Error(parsed.message);
+    return applyArcCheck(draft, index, parsed.value);
+  };
+
+  it('revises only unwritten beats, validated from the observed state, keeping prose on a prefix of beats', () => {
+    const [a, b, c] = baseBeats();
+    // After Rewrite from here, the pending beats still hold their earlier versions.
+    const draft = draftWith([written(a, 'A'), { ...written(b, 'B old'), status: 'pending' }, { ...written(c, 'C old'), status: 'pending' }]);
+    const { draft: next, check } = drift(draft, 0, {
+      // The day is left out: it carries the planned value forward.
+      observedState: [{ ledgerId: 'riders', value: '18' }],
+      remainingBeats: [planBeat('well', '15', '5', 'Eighteen reach the well; three fall.'), planBeat('camp', '9', '12'), planBeat('glanton', '5', '30')],
+    });
+
+    expect(check).toEqual({
+      verdict: 'drift', issues: ['Two riders fell, not three.'], adjusted: true,
+      observedState: [{ ledgerId: 'riders', value: '18' }, { ledgerId: 'day', value: '1' }],
+    });
+    expect(next.plan.beats.map((beat) => [beat.id, beat.status, beat.versions.length])).toEqual([
+      ['muster', 'written', 1], ['well', 'pending', 1], ['camp', 'pending', 0], ['glanton', 'pending', 0],
+    ]);
+    expect(next.plan.beats[0].versions[0].check).toEqual(check);
+    expect(next.plan.beats[0].stateAfter).toEqual(draft.plan.beats[0].stateAfter);
+
+    // Editing the checked prose clears its verdict.
+    const edited = applyArcBeatAction(next, a.id, { action: 'editVersion', versionIndex: 0, content: 'A, revised' });
+    expect(edited.ok && edited.value.plan.beats[0].versions[0].check).toBeNull();
+  });
+
+  it('downgrades to off_track without changing the plan when the revision cannot reach the targets', () => {
+    const [a, b, c] = baseBeats();
+    const draft = draftWith([written(a, 'A'), b, c]);
+    const { draft: next, check } = drift(draft, 0, {
+      observedState: [{ ledgerId: 'riders', value: '18' }],
+      remainingBeats: [planBeat('well', '15', '5'), planBeat('glanton', '6', '30')],
+    });
+    expect(check).toMatchObject({ verdict: 'off_track', adjusted: false, issues: ['Two riders fell, not three.', ARC_REBALANCE_FAILED] });
+    expect(next.plan.beats.slice(1)).toEqual(draft.plan.beats.slice(1));
+  });
+
+  it('cannot rebalance after written beats, and treats a final segment that misses its targets as off track', () => {
+    const [a, b, c] = baseBeats();
+    const draft = draftWith([written(a, 'A'), written(b, 'B'), written(c, 'C')]);
+    const middle = drift(draft, 0, { observedState: [], remainingBeats: [planBeat('well', '1', '2'), planBeat('glanton', '5', '30')] });
+    expect(middle.check).toMatchObject({ verdict: 'drift', adjusted: false });
+    expect(middle.draft.plan.beats.slice(1)).toEqual(draft.plan.beats.slice(1));
+
+    expect(drift(draft, 2, { observedState: [{ ledgerId: 'riders', value: '6' }], remainingBeats: [] }).check)
+      .toMatchObject({ verdict: 'off_track', issues: expect.arrayContaining([ARC_FINAL_TARGETS_MISSED]) });
+    expect(drift(draft, 2, { observedState: [{ ledgerId: 'riders', value: ' 5 ' }], remainingBeats: [] }).check)
+      .toMatchObject({ verdict: 'drift', adjusted: false });
   });
 });

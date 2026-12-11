@@ -41,6 +41,7 @@ it.each([
   '/api/books/item-1/arc',
   '/api/books/item-1/arc/plan',
   '/api/books/item-1/arc/commit',
+  '/api/books/item-1/arc/checkpoint',
   '/api/books/item-1/arc/beats/beat-1',
 ])('lets guest arc request %s reach its actor-aware handler', async path => {
   const response = await call(path);
