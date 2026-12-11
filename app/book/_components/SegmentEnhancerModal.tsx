@@ -18,14 +18,28 @@ type SegmentEnhancerModalProps = {
   segment: StorySegment;
   candidate?: undefined;
   candidateContentIndex?: never;
+  draftContent?: never;
   onSave: (segment: StorySegment) => void;
   onSaveCandidate?: never;
+  onSaveDraft?: never;
 } | {
   segment?: undefined;
   candidate: StorySegmentCandidate;
   candidateContentIndex: number;
+  draftContent?: never;
   onSave?: never;
   onSaveCandidate: (content: string) => void;
+  onSaveDraft?: never;
+} | {
+  // A story arc draft segment: book already ends with the segment's direction
+  // (buildBeatContextBook), and the prose being enhanced is appended to it.
+  segment?: undefined;
+  candidate?: undefined;
+  candidateContentIndex?: never;
+  draftContent: string;
+  onSave?: never;
+  onSaveCandidate?: never;
+  onSaveDraft: (content: string) => void;
 });
 
 export default function SegmentEnhancerModal(props: SegmentEnhancerModalProps) {
@@ -43,13 +57,13 @@ export default function SegmentEnhancerModal(props: SegmentEnhancerModalProps) {
 
   useEffect(() => {
     setValues({
-      content: props.segment?.content ?? selectedCandidateContent,
+      content: props.segment?.content ?? props.draftContent ?? selectedCandidateContent,
       llmResponse: '',
       userInput: '',
       isLoading: false,
       includePrevChapters: true,
     });
-  }, [props.segment, selectedCandidateContent]);
+  }, [props.segment, props.draftContent, selectedCandidateContent]);
 
   async function handleSubmit() {
     setValues(prev => ({
@@ -71,7 +85,15 @@ export default function SegmentEnhancerModal(props: SegmentEnhancerModalProps) {
             },
           ],
         }
-      : props.book;
+      : props.onSaveDraft
+        ? {
+            ...props.book,
+            storySegments: [
+              ...props.book.storySegments,
+              { id: 'arc-draft-enhance', day: 0, role: 'assistant' as const, content: values.content },
+            ],
+          }
+        : props.book;
 
     const fullUserPrompt = _promptUtil.craftBookPrompt(
       props.template.promptBuilder.enhancer,
@@ -113,6 +135,11 @@ export default function SegmentEnhancerModal(props: SegmentEnhancerModalProps) {
       centered
       open={true}
       onOk={() => {
+        if (props.onSaveDraft) {
+          props.onSaveDraft(values.content);
+          return;
+        }
+
         if (props.candidate) {
           props.onSaveCandidate(values.content);
           return;

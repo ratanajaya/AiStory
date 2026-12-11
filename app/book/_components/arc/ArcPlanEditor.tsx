@@ -1,18 +1,21 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Modal from '@/components/Modal';
 import { Button } from '@/components/Button';
+import { Checkbox } from '@/components/Checkbox';
 import { Input } from '@/components/Input';
 import { Textarea } from '@/components/Textarea';
 import { ConfirmPopover } from '@/components/ConfirmPopover';
 import type { ArcDraft, ArcLedgerItem, ArcPlanBeat, ArcPlanContent } from '@/types';
 import {
   ARC_LIMITS,
+  arcCallsPerBeat,
   lockedBeatCount,
   toArcPlanContent,
   validateArcPlan,
 } from '@/lib/storyArc';
+import useTrialRemaining from './useTrialRemaining';
 
 const WORDS_PER_SEGMENT = 600;
 
@@ -25,56 +28,42 @@ const stateSummary = (beat: ArcPlanBeat, ledger: ArcLedgerItem[]) => ledger
   })
   .join(' · ');
 
-function useTrialRemaining(open: boolean) {
-  const [remaining, setRemaining] = useState<number | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    fetch('/api/viewer')
-      .then((response) => response.json())
-      .then((viewer) => {
-        if (!active) return;
-        setRemaining(!viewer?.isAdmin && viewer?.textFunding === 'trial' && typeof viewer?.remaining?.text === 'number'
-          ? viewer.remaining.text
-          : null);
-      })
-      .catch(() => undefined);
-    return () => { active = false; };
-  }, [open]);
-  return remaining;
-}
-
 export default function ArcPlanEditor(props: {
   open: boolean;
   draft: ArcDraft;
   busy: boolean;
   running: boolean;
   onSave: (plan: ArcPlanContent) => Promise<boolean>;
+  onSetChecks: (checks: boolean) => Promise<boolean>;
   onRedraft: (note: string) => Promise<boolean>;
   onStart: () => void;
   onDiscard: () => Promise<boolean>;
   onClose: () => void;
 }) {
   const stored = useMemo(() => toArcPlanContent(props.draft.plan), [props.draft.plan]);
+  const storedKey = useMemo(() => JSON.stringify(stored), [stored]);
   const [plan, setPlan] = useState<ArcPlanContent>(stored);
-  const [source, setSource] = useState(stored);
+  const [sourceKey, setSourceKey] = useState(storedKey);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const trialRemaining = useTrialRemaining(props.open);
 
-  // A new stored plan (every save returns one) replaces local edits.
-  if (source !== stored) {
-    setSource(stored);
+  // A stored plan with different content (a save, redraft, replan or drift fix)
+  // replaces local edits; other draft changes, such as the checks setting, keep them.
+  if (sourceKey !== storedKey) {
+    setSourceKey(storedKey);
     setPlan(stored);
   }
 
   const locked = lockedBeatCount(props.draft.plan);
   const readOnly = props.running || props.busy;
   const errors = useMemo(() => validateArcPlan(plan), [plan]);
-  const dirty = JSON.stringify(plan) !== JSON.stringify(stored);
+  const dirty = JSON.stringify(plan) !== storedKey;
   // Locked beats waiting for a rewrite plus every unlocked (always pending) beat.
-  const pendingCalls = props.draft.plan.beats.slice(0, locked)
+  const pendingBeats = props.draft.plan.beats.slice(0, locked)
     .filter((beat) => beat.status === 'pending' || beat.status === 'writing').length + plan.beats.length - locked;
+  const { checks } = props.draft;
+  const pendingCalls = pendingBeats * arcCallsPerBeat(checks);
 
   const updateBeat = (index: number, update: Partial<ArcPlanBeat>) => setPlan((previous) => ({
     ...previous,
@@ -146,12 +135,18 @@ export default function ArcPlanEditor(props: {
           <span>{plan.beats.length} segments (chosen by the planner) · about {words.toLocaleString()} words</span>
           <span>
             About {pendingCalls} more generation{pendingCalls === 1 ? '' : 's'}
-            {trialRemaining !== null && <> · trial {trialRemaining} left</>}
+            {checks
+              ? pendingBeats > 0 && <> ({pendingBeats} segment{pendingBeats === 1 ? '' : 's'} + {pendingBeats} check{pendingBeats === 1 ? '' : 's'}, plus any automatic retries)</>
+              : pendingBeats > 0 && <> ({pendingBeats * arcCallsPerBeat(true)} with checks)</>}
+            {typeof trialRemaining === 'number' && <> · trial {trialRemaining} left</>}
           </span>
-          {trialRemaining !== null && pendingCalls > trialRemaining && (
+          {typeof trialRemaining === 'number' && pendingCalls > trialRemaining && (
             <span className="text-amber-500">This draft needs more generations than your trial has left.</span>
           )}
         </div>
+        <Checkbox checked={checks} disabled={readOnly} onChange={(event) => void props.onSetChecks(event.target.checked)}>
+          <span className="text-xs">Continuity check after each segment (+1 generation per segment)</span>
+        </Checkbox>
 
         {props.draft.plan.plannerNote && (
           <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">{props.draft.plan.plannerNote}</p>
@@ -283,8 +278,8 @@ export default function ArcPlanEditor(props: {
             </ConfirmPopover>
             {dirty && <Button variant="outline" disabled={readOnly || errors.length > 0} onClick={() => void save()}>Save plan</Button>}
             {!props.running && (
-              <Button disabled={readOnly || errors.length > 0 || pendingCalls === 0} onClick={() => void startWriting()}>
-                {locked === 0 ? `Write draft (${plan.beats.length}) →` : `Continue writing (${pendingCalls}) →`}
+              <Button disabled={readOnly || errors.length > 0 || pendingBeats === 0} onClick={() => void startWriting()}>
+                {locked === 0 ? `Write draft (${plan.beats.length}) →` : `Continue writing (${pendingBeats}) →`}
               </Button>
             )}
           </div>

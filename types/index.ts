@@ -153,9 +153,23 @@ export interface ArcPlanBeat {
 
 export type ArcBeatStatus = 'pending' | 'writing' | 'written' | 'stale';
 
+export type ArcCheckVerdict = 'on_track' | 'drift' | 'off_track';
+
+// The continuity checker's reading of one version's prose.
+export interface ArcBeatCheck {
+  verdict: ArcCheckVerdict;
+  issues: string[];
+  // Ledger values at the end of the prose, in ledger order.
+  observedState: ArcLedgerValue[];
+  // Drift only: whether the unwritten beats after this one were revised.
+  adjusted: boolean;
+}
+
 export interface ArcBeatVersion {
   content: string;
   narrationModel: LlmConfig | null;
+  // Set by the checkpoint route; cleared when the prose is edited.
+  check?: ArcBeatCheck | null;
 }
 
 export interface ArcBeat extends ArcPlanBeat {

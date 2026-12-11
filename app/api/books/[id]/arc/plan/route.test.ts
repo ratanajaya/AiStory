@@ -41,8 +41,24 @@ it.each([
     { id: 'd1', revision: 2, prompt: 'p', plan: { beats: [{ status: 'writing', versions: [] }] } }],
   ['a segment already has prose', { draftId: 'd1', revision: 2, note: 'shorter' },
     { id: 'd1', revision: 2, prompt: 'p', plan: { beats: [{ status: 'written', versions: [{ content: 'x' }] }] } }],
+  ['a replan starts after an unwritten segment', { draftId: 'd1', revision: 2, fromBeatId: 'b' },
+    { id: 'd1', revision: 2, prompt: 'p', plan: { beats: [{ id: 'a', status: 'pending', versions: [] }, { id: 'b', status: 'pending', versions: [] }] } }],
 ])('returns 409 before calling the planner when %s', async (_case, body, arcDraft) => {
   mocks.findOne.mockReturnValue({ lean: () => Promise.resolve(storedBook(arcDraft)) });
   expect((await post(body)).status).toBe(409);
   expect(mocks.planArc).not.toHaveBeenCalled();
+});
+
+it('replans from a segment after the written ones and leaves the draft paused for review', async () => {
+  const written = { id: 'a', title: 'a', purpose: '', direction: 'A', stateAfter: [], status: 'written', selectedVersion: 0, versions: [{ content: 'Prose A', narrationModel: null }] };
+  const current = { id: 'd1', revision: 2, status: 'ready', prompt: 'p', checks: true, plan: { ...plan, beats: [written, { ...written, id: 'b' }] } };
+  mocks.findOne.mockReturnValue({ lean: () => Promise.resolve(storedBook(current)) });
+  mocks.planArc.mockResolvedValue({ ...plan, beats: [written, { ...written, id: 'c', status: 'pending', versions: [] }] });
+
+  const response = await post({ draftId: 'd1', revision: 2, fromBeatId: 'b', note: '   ' });
+
+  expect(response.status).toBe(200);
+  expect(mocks.planArc).toHaveBeenCalledWith(expect.objectContaining({ fromBeatIndex: 1, note: null, prompt: 'p' }));
+  expect(await response.json()).toMatchObject({ status: 'paused', revision: 3, checks: true });
+  expect(mocks.updateOne.mock.calls[0][0]).toMatchObject({ 'arcDraft.id': 'd1', 'arcDraft.revision': 2 });
 });

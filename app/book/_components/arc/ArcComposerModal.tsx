@@ -3,22 +3,28 @@
 import { useState } from 'react';
 import Modal from '@/components/Modal';
 import { Button } from '@/components/Button';
+import { Checkbox } from '@/components/Checkbox';
 import { Textarea } from '@/components/Textarea';
 import { ARC_LIMITS } from '@/lib/storyArc';
+import useTrialRemaining from './useTrialRemaining';
 
 export default function ArcComposerModal(props: {
   open: boolean;
   busy: boolean;
-  onSubmit: (prompt: string) => Promise<boolean>;
+  onSubmit: (prompt: string, checks: boolean) => Promise<boolean>;
   onClose: () => void;
 }) {
   const [prompt, setPrompt] = useState('');
+  // null until the user chooses: checks then default to off for trial-funded actors.
+  const [checksChoice, setChecksChoice] = useState<boolean | null>(null);
+  const trialRemaining = useTrialRemaining(props.open);
+  const checks = checksChoice ?? trialRemaining === null;
   const trimmed = prompt.trim();
   const tooLong = trimmed.length > ARC_LIMITS.prompt;
 
   const submit = async () => {
     if (!trimmed || tooLong || props.busy) return;
-    if (await props.onSubmit(trimmed)) setPrompt('');
+    if (await props.onSubmit(trimmed, checks)) setPrompt('');
   };
 
   return (
@@ -46,9 +52,19 @@ export default function ArcComposerModal(props: {
         Tips: “End with …” sets the stop point. “In about 5 segments” or “keep it short” sets the length. An arc has at most {ARC_LIMITS.beats} segments.
       </p>
       {tooLong && <p className="mt-1 text-xs text-destructive">The prompt is limited to {ARC_LIMITS.prompt} characters.</p>}
+      <div className="mt-3">
+        <Checkbox checked={checks} disabled={props.busy} onChange={(event) => setChecksChoice(event.target.checked)}>
+          Continuity check after each segment
+        </Checkbox>
+        <p className="ml-6 text-xs text-muted-foreground">
+          +1 generation per segment. A check compares the prose with its direction and the tracked facts, adjusts
+          the segments still to come when the story drifts, and retries a segment once when it goes off track.
+        </p>
+      </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-muted-foreground">
           Drafting the plan uses 1 generation. You will see the full estimate before any prose is written.
+          {typeof trialRemaining === 'number' && <> Trial: {trialRemaining} left.</>}
         </p>
         <Button onClick={() => void submit()} disabled={!trimmed || tooLong || props.busy}>
           {props.busy ? 'Drafting the plan...' : 'Draft plan →'}

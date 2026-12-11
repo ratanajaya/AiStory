@@ -841,7 +841,7 @@ function BookPageContent({ bookId }: { bookId: string }) {
                               disabled={disableCandidateAction}
                             />
                           )}
-                          {arc.draft && <ArcDraftSegments draft={arc.draft} arc={arc} />}
+                          {arc.draft && <ArcDraftSegments draft={arc.draft} arc={arc} book={bookUiModel} template={template} onOpenPlan={() => setArcPlanOpen(true)} />}
                         </>
                       );
                     })()}
@@ -964,8 +964,8 @@ function BookPageContent({ bookId }: { bookId: string }) {
           open={arcComposerOpen}
           busy={arc.busy === 'planning'}
           onClose={() => setArcComposerOpen(false)}
-          onSubmit={async (prompt) => {
-            const created = await arc.createPlan(prompt);
+          onSubmit={async (prompt, checks) => {
+            const created = await arc.createPlan(prompt, checks);
             if (created) {
               setArcComposerOpen(false);
               setArcPlanOpen(true);
@@ -980,6 +980,7 @@ function BookPageContent({ bookId }: { bookId: string }) {
             busy={arc.busy !== null}
             running={arc.running}
             onSave={arc.savePlan}
+            onSetChecks={arc.setChecks}
             onRedraft={arc.redraft}
             onStart={() => {
               setArcPlanOpen(false);

@@ -1,6 +1,6 @@
 # Story Arcs: many segments from one prompt
 
-Status: Phase 1 implemented (§9); Phases 2–3 not started · rev 3 · 2026-12-11
+Status: Phases 1–3 implemented (§9) · rev 3 · 2026-12-12
 
 > **Phase 1 implementation notes** (where the code differs from or refines this design)
 > - The planner schema omits `maxLength`, because strict structured-output modes reject some string-length keywords. Lengths are enforced by server validation.
@@ -8,6 +8,16 @@ Status: Phase 1 implemented (§9); Phases 2–3 not started · rev 3 · 2026-12-
 > - Redraft is available until the first segment has prose. After that, Replan from here (Phase 2) is the tool. The plan editor and `PUT /arc/plan` lock beats that have prose, and those beats always form a prefix of the plan.
 > - The beat route also takes `start`, `abort` and `keep` (clear a stale badge) actions, so a lost stream can be recovered on reload.
 > - Chapter summary edits are locked while a draft exists, because they feed the narration context.
+>
+> **Phase 2–3 implementation notes**
+> - Check results are stored per version (`ArcBeatVersion.check`: `verdict`, `issues`, `observedState`, `adjusted`), not as beat-level `observedState`/`checkIssues`. After an off_track retry both versions keep their own verdict, and the card shows the selected one's. Editing a version's prose clears its check. Wherever the code needs the ledger values a beat ended with (the strip, a replan's start, the checker's state before the next beat), it uses the checked values when present and the planned values otherwise.
+> - The checker schema requires `remainingBeats` (an empty array unless the verdict is drift), as the planner schema requires `plannerNote`, because strict modes require every property. It omits `maxLength`, like the planner schema.
+> - `POST /arc/checkpoint` checks only the selected version of a written beat whose earlier beats are all written, and returns `{ verdict, issues, observedState, adjusted, draft }`. Like the planner, the check runs outside the guest-mutation transaction and the write is revision-guarded. A draft that changed during the check returns 409, and the reserved trial unit stays spent.
+> - Drift revises the plan only when every beat after the checked one is unwritten. If later beats are already written, for example after Try again on an earlier beat, the verdict is recorded and the plan is not changed (`adjusted: false`). A drifting final segment whose observed values miss the targets is downgraded to off_track with "The final segment does not reach the ledger targets.", and the checker prompt says the same. A revised beat that keeps its id keeps its earlier versions (left by Rewrite from here) up to the first inserted beat, so beats with prose still form a prefix.
+> - Replan from here is `POST /arc/plan` with `{ draftId, revision, fromBeatId, note? }`, and every beat before `fromBeatId` must be written. The planner receives the written beats (title and end state), a `<start_state>` and only the unwritten rest of the plan as `<current_plan>`, and it returns only the new beats. The server keeps the written beats as stored and keeps the ledger ids and start values; labels and targets may change. It re-keys ids that collide with written beats and counts the written beats toward the cap of 12. The replanned beats start fresh, so their earlier prose is dropped. The plan editor then opens for review instead of writing straight away. Replanning from segment 1 replans everything, ledger included. The first pending segment offers Replan only once prose exists; before that, Redraft covers it.
+> - The checks setting can also be changed in the plan editor (`PATCH /arc` `{ action: 'setChecks' }`), because the cost estimate first appears there. The composer defaults it to off for trial-funded actors and on otherwise.
+> - Pause does not abort a check in flight; the draft pauses once the check returns. A failed check, including a 429, pauses the draft with the reason. Written cards that have no check show a Check button, which never retries automatically. With checks on, Try again also checks the new version and retries once if it is off track.
+> - Enhance on a draft segment edits its selected version: later written segments are marked stale and its check is cleared. The enhancer's context is `buildBeatContextBook()` (the draft book before the beat, plus its direction) with the prose being edited appended.
 
 Companion files:
 - [prompts.md](prompts.md): draft planner and checker prompts, JSON schemas, validation rules

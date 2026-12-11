@@ -22,7 +22,7 @@ export default auth((req) => {
     /^\/api\/guest\/(session|settings|claim)$/,
     /^\/api\/public\/templates(?:\/[^/]+\/start)?$/,
     /^\/api\/books(?:\/[^/]+(?:\/(?:name|draft|segments|summaries|chapters|memory)(?:\/(?:[^/]+))?)?)?$/,
-    /^\/api\/books\/[^/]+\/arc(?:\/(?:plan|commit|beats\/[^/]+))?$/,
+    /^\/api\/books\/[^/]+\/arc(?:\/(?:plan|commit|checkpoint|beats\/[^/]+))?$/,
     /^\/api\/templates(?:\/[^/]+(?:\/merged)?)?$/,
     /^\/api\/(?:books|templates)\/[^/]+\/status$/,
     /^\/api\/ai(?:\/autocomplete|\/tts(?:\/models\/(?:openai|together))?|\/models\/(?:openai|together|refuseless))?$/,
