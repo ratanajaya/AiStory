@@ -12,6 +12,7 @@ export const aiGenerationFeatures = [
   'segmentSummarizer',
   'chapterSummarizer',
   'longTermMemory',
+  'storyArc',
 ] as const satisfies readonly AiGenerationFeature[];
 
 export function isAiGenerationFeature(value: unknown): value is AiGenerationFeature {

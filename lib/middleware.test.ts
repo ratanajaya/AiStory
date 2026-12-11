@@ -38,6 +38,17 @@ it.each(['books', 'templates'])('rejects cross-site guest %s status requests', a
 });
 
 it.each([
+  '/api/books/item-1/arc',
+  '/api/books/item-1/arc/plan',
+  '/api/books/item-1/arc/commit',
+  '/api/books/item-1/arc/beats/beat-1',
+])('lets guest arc request %s reach its actor-aware handler', async path => {
+  const response = await call(path);
+  expect(response.headers.get('x-middleware-next')).toBe('1');
+});
+
+it.each([
+  '/api/books/item-1/arc/other',
   '/api/settings',
   '/api/books/item-1/release',
   '/api/release-attempts/attempt-1/commit',
