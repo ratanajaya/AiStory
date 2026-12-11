@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-labelledby="title desc">
+  <title id="title">How multi-segment writing works</title>
+  <desc id="desc">A user provides one high-level prompt. AI plans scenes, then repeats writing, reviewing, and saving observed continuity. A failed check allows one bounded rewrite, then pauses if unresolved. After all scenes, the AI audits the complete arc. The user reviews the whole private draft before adding all segments to the book together. The existing manual segment workflow remains available.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#64756f"/></marker>
+    <marker id="teal-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#147568"/></marker>
+    <marker id="amber-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#a56627"/></marker>
+    <style>
+      text{font-family:Segoe UI,Arial,sans-serif;fill:#213a34;font-size:16px} .eyebrow{font-size:12px;letter-spacing:1.8px;font-weight:600}.heading{font-size:23px;font-weight:600}.small{font-size:14px;fill:#536a61}.teal{fill:#147568}.amber{fill:#875019}.line{fill:none;stroke:#64756f;stroke-width:1.6;marker-end:url(#arrow)}
+    </style>
+  </defs>
+  <rect width="1200" height="720" rx="22" fill="#fafaf5"/>
+  <text x="36" y="35" class="eyebrow">MULTI-SEGMENT WRITING · PROPOSED FLOW</text>
+  <rect x="36" y="58" width="1128" height="94" rx="14" fill="#e8eee8"/>
+  <text x="58" y="86" class="eyebrow">YOU · ONE CREATIVE PROMPT</text>
+  <text x="58" y="115" class="heading">“Take Robert and his men through a month in the desert. End at Glanton.”</text>
+  <text x="58" y="138" class="small">Describe the destination and requirements. The AI invents the intermediate scenes.</text>
+  <path d="M151 152V229" class="line"/>
+  <text x="36" y="206" class="eyebrow teal">AI · WORKS INSIDE A SEPARATE PRIVATE DRAFT</text>
+  <path d="M738 238V218H432V238" fill="none" stroke="#a56627" stroke-width="1.6" marker-end="url(#amber-arrow)"/>
+  <text x="560" y="197" class="small amber">Failed check → bounded rewrite + recheck</text>
+  <rect x="36" y="238" width="228" height="116" rx="14" fill="#edf0ea" stroke="#cdd7ce"/>
+  <text x="56" y="268" class="eyebrow">01 · PLAN</text>
+  <text x="56" y="300" class="heading">Choose the scenes</text>
+  <text x="56" y="325" class="small">Sequence, time, goals, ending.</text>
+  <rect x="304" y="238" width="256" height="116" rx="14" fill="#e1eee8" stroke="#b7d3c7"/>
+  <text x="324" y="268" class="eyebrow">02 · WRITE ONE SEGMENT</text>
+  <text x="324" y="300" class="heading">Use existing narrator</text>
+  <text x="324" y="325" class="small">Local direction + story context.</text>
+  <rect x="600" y="238" width="256" height="116" rx="14" fill="#edf0ea" stroke="#cdd7ce"/>
+  <text x="620" y="268" class="eyebrow">03 · REVIEW</text>
+  <text x="620" y="300" class="heading">Check actual prose</text>
+  <text x="620" y="325" class="small">Events, casualties, time, boundary.</text>
+  <rect x="896" y="238" width="268" height="116" rx="14" fill="#edf0ea" stroke="#cdd7ce"/>
+  <text x="916" y="268" class="eyebrow">04 · SAVE CONTINUITY</text>
+  <text x="916" y="300" class="heading">Record actual events</text>
+  <text x="916" y="325" class="small">Checked prose + observed state.</text>
+  <path d="M264 296H299" class="line"/>
+  <path d="M560 296H595" class="line"/>
+  <path d="M856 296H891" class="line"/>
+  <path d="M1028 354V389H432V359" fill="none" stroke="#147568" stroke-width="1.8" marker-end="url(#teal-arrow)"/>
+  <rect x="560" y="378" width="328" height="23" rx="8" fill="#fafaf5"/>
+  <text x="724" y="395" text-anchor="middle" class="small teal">Repeat with updated context for the next scene</text>
+  <text x="600" y="433" class="small amber">Unresolved problem or exhausted budget? Pause; keep the draft.</text>
+  <path d="M1134 354V466H151V499" class="line"/>
+  <rect x="883" y="455" width="235" height="23" rx="8" fill="#fafaf5"/>
+  <text x="1000" y="472" text-anchor="middle" class="small">When all planned scenes pass</text>
+  <rect x="36" y="505" width="260" height="107" rx="14" fill="#edf0ea" stroke="#cdd7ce"/>
+  <text x="56" y="535" class="eyebrow">05 · FINAL AUDIT</text>
+  <text x="56" y="565" class="heading">Check the whole arc</text>
+  <text x="56" y="590" class="small">Original prompt + exact last scene.</text>
+  <rect x="386" y="505" width="380" height="107" rx="14" fill="#f3e9d7" stroke="#ddc9a4"/>
+  <text x="406" y="535" class="eyebrow">YOU · REVIEW THE WHOLE DRAFT</text>
+  <text x="406" y="565" class="heading">Read, edit, or regenerate a suffix</text>
+  <text x="406" y="590" class="small">Edits invalidate dependent checks and later scenes.</text>
+  <rect x="856" y="505" width="308" height="107" rx="14" fill="#163f35"/>
+  <text x="876" y="535" class="eyebrow" style="fill:#d3ebe0">ONLY AFTER YOU CHOOSE ADD</text>
+  <text x="876" y="565" class="heading" style="fill:#fff">Add the complete arc</text>
+  <text x="876" y="590" class="small" style="fill:#d3ebe0">Ordinary segments. One atomic append.</text>
+  <path d="M296 558H381M766 558H851" class="line"/>
+  <text x="340" y="546" text-anchor="middle" class="small">Pass</text>
+  <text x="810" y="546" text-anchor="middle" class="small">Add</text>
+  <text x="56" y="634" class="small amber">Audit fails? Save draft and pause.</text>
+  <path d="M36 646H1164" stroke="#d9dfd5"/>
+  <text x="36" y="674" class="eyebrow">STILL AVAILABLE</text>
+  <text x="204" y="674">Your existing one-segment direction → SEND → candidate → accept workflow.</text>
+  <text x="36" y="700" class="small">No per-segment approval required. Draft prose never becomes book canon automatically.</text>
+</svg>
