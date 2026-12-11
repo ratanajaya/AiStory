@@ -32,6 +32,11 @@ import { narrationModes } from '@/lib/narrationModes';
 import useStarterNarration from '@/app/book/_components/useStarterNarration';
 import SegmentCandidateDisplay from '@/app/book/_components/SegmentCandidateDisplay';
 import LongTermMemoryModal from '../_components/LongTermMemoryModal';
+import useArcDraft from '../_components/arc/useArcDraft';
+import ArcComposerModal from '../_components/arc/ArcComposerModal';
+import ArcPlanEditor from '../_components/arc/ArcPlanEditor';
+import ArcDraftStrip from '../_components/arc/ArcDraftStrip';
+import ArcDraftSegments from '../_components/arc/ArcDraftSegments';
 import {
   createEmptyLongTermMemoryState,
   normalizeLongTermMemoryState,
@@ -99,6 +104,8 @@ function BookPageContent({ bookId }: { bookId: string }) {
     segments: [] as StorySegment[],
   });
   const [memoryVisible, setMemoryVisible] = useState(false);
+  const [arcComposerOpen, setArcComposerOpen] = useState(false);
+  const [arcPlanOpen, setArcPlanOpen] = useState(false);
   //#endregion
   
   const debugPanel = useDebugPanel({
@@ -118,6 +125,19 @@ function BookPageContent({ bookId }: { bookId: string }) {
   });
 
 
+  // A story arc drafts segments beside the book; while it exists the committed story is locked.
+  const arc = useArcDraft({
+    ready: !loading,
+    book: bookUiModel,
+    template,
+    onStatusChange: setSbp,
+    onCommitted: (segments) => setBookUiModel(prev => ({
+      ...prev,
+      storySegments: [...prev.storySegments, ...segments],
+    })),
+  });
+  const arcActive = arc.draft !== null || arc.busy !== null || arc.running;
+
   const { element: inputPanelElement, getUserInput, flushDraft } = useInputPanel({
     ready: !loading,
     disabled: starter.pending || releaseBusy,
@@ -130,7 +150,7 @@ function BookPageContent({ bookId }: { bookId: string }) {
   useEffect(() => {
     const beforeSignIn = (event: Event) => {
       const handoff = event as CustomEvent<BeforeSignInDetail>;
-      if (releaseBusy || starter.pending || sbp.loading || candidateSaving || segmentCandidate || enhancer.visible || summarizer.visible || chapterWrapper.visible || memoryVisible) {
+      if (releaseBusy || starter.pending || sbp.loading || candidateSaving || segmentCandidate || enhancer.visible || summarizer.visible || chapterWrapper.visible || memoryVisible || arc.blocksSignIn) {
         handoff.preventDefault();
         showAlert('Finish generation and save or dismiss open edits before signing in.', { type: 'info' });
         return;
@@ -142,7 +162,7 @@ function BookPageContent({ bookId }: { bookId: string }) {
     };
     window.addEventListener('aistory:before-signin', beforeSignIn);
     return () => window.removeEventListener('aistory:before-signin', beforeSignIn);
-  }, [releaseBusy, starter.pending, sbp.loading, candidateSaving, segmentCandidate, enhancer.visible, summarizer.visible, chapterWrapper.visible, memoryVisible, flushDraft, showAlert]);
+  }, [releaseBusy, starter.pending, sbp.loading, candidateSaving, segmentCandidate, enhancer.visible, summarizer.visible, chapterWrapper.visible, memoryVisible, arc.blocksSignIn, flushDraft, showAlert]);
 
   const createSegment = async (segment: StorySegment) => {
     try {
@@ -650,7 +670,7 @@ function BookPageContent({ bookId }: { bookId: string }) {
     return <div className="p-8">Book not found</div>;
   }
 
-  const disableStoryAction = releaseBusy || loading || starter.pending || segmentCandidate !== null;
+  const disableStoryAction = releaseBusy || loading || starter.pending || segmentCandidate !== null || arcActive;
   const disableCandidateAction = loading || candidateSaving || (segmentCandidate?.isLoading ?? false);
 
   return (
@@ -673,7 +693,7 @@ function BookPageContent({ bookId }: { bookId: string }) {
               />
               <div className="mb-2 flex flex-wrap justify-end gap-2">
                 <ReleaseBookButton bookId={bookId} onBusyChange={setReleaseBusy}
-                  disabled={loading || starter.pending || sbp.loading || candidateSaving || segmentCandidate !== null || enhancer.visible || summarizer.visible || chapterWrapper.visible || memoryVisible} />
+                  disabled={loading || starter.pending || sbp.loading || candidateSaving || segmentCandidate !== null || enhancer.visible || summarizer.visible || chapterWrapper.visible || memoryVisible || arcActive} />
                 <BookChat book={bookUiModel} template={template} />
                 <Button
                   type="button"
@@ -753,6 +773,7 @@ function BookPageContent({ bookId }: { bookId: string }) {
                                 bookId={bookUiModel.bookId}
                                 bookName={bookUiModel.name}
                                 onChapterUpdate={uiAction.updateChapter}
+                                editDisabled={arcActive}
                               />
                             );
                           })}
@@ -820,6 +841,7 @@ function BookPageContent({ bookId }: { bookId: string }) {
                               disabled={disableCandidateAction}
                             />
                           )}
+                          {arc.draft && <ArcDraftSegments draft={arc.draft} arc={arc} />}
                         </>
                       );
                     })()}
@@ -891,19 +913,42 @@ function BookPageContent({ bookId }: { bookId: string }) {
                     />
                   )}
                 </Panel>
+                {arc.draft && (
+                  <ArcDraftStrip
+                    draft={arc.draft}
+                    running={arc.running}
+                    busy={arc.busy !== null}
+                    onOpenPlan={() => setArcPlanOpen(true)}
+                    onPause={arc.pause}
+                    onResume={() => void arc.start()}
+                    onDiscard={arc.discard}
+                    onAccept={arc.accept}
+                  />
+                )}
                 <StatusBar {...sbp} />
                 <PanelResizeHandle className='mt-1 mb-1 h-1 bg-border' />
                 {inputPanelElement}
               </PanelGroup>
               <div className='h-2'></div>
               <TrialActionNotice kind='text' />
-              <Button
-                className='h-7 w-full'
-                onClick={bookAction.narration}
-                disabled={disableStoryAction}
-              >
-                SEND
-              </Button>
+              <div className='flex gap-2'>
+                <Button
+                  className='h-7 flex-1'
+                  onClick={bookAction.narration}
+                  disabled={disableStoryAction}
+                >
+                  SEND
+                </Button>
+                <Button
+                  className='h-7'
+                  variant='outline'
+                  size='small'
+                  onClick={() => setArcComposerOpen(true)}
+                  disabled={disableStoryAction || sbp.loading || candidateSaving}
+                >
+                  ✦ Write an arc
+                </Button>
+              </div>
             </div>
           </div>
         </div>
@@ -915,6 +960,39 @@ function BookPageContent({ bookId }: { bookId: string }) {
           disabled={loading || starter.pending}
         />
         {debugPanel.element}
+        <ArcComposerModal
+          open={arcComposerOpen}
+          busy={arc.busy === 'planning'}
+          onClose={() => setArcComposerOpen(false)}
+          onSubmit={async (prompt) => {
+            const created = await arc.createPlan(prompt);
+            if (created) {
+              setArcComposerOpen(false);
+              setArcPlanOpen(true);
+            }
+            return created;
+          }}
+        />
+        {arc.draft && (
+          <ArcPlanEditor
+            open={arcPlanOpen}
+            draft={arc.draft}
+            busy={arc.busy !== null}
+            running={arc.running}
+            onSave={arc.savePlan}
+            onRedraft={arc.redraft}
+            onStart={() => {
+              setArcPlanOpen(false);
+              void arc.start();
+            }}
+            onDiscard={async () => {
+              const discarded = await arc.discard();
+              if (discarded) setArcPlanOpen(false);
+              return discarded;
+            }}
+            onClose={() => setArcPlanOpen(false)}
+          />
+        )}
         <LongTermMemoryModal
           open={memoryVisible}
           bookId={bookUiModel.bookId}

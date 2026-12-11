@@ -130,6 +130,70 @@ export interface Template {
   isPublic?: boolean;
 }
 
+export interface ArcLedgerItem {
+  id: string;
+  label: string;
+  start: string;
+  target: string;
+}
+
+export interface ArcLedgerValue {
+  ledgerId: string;
+  value: string;
+}
+
+// A beat as the planner (or the plan editor) describes it.
+export interface ArcPlanBeat {
+  id: string;
+  title: string;
+  purpose: string;
+  direction: string;
+  stateAfter: ArcLedgerValue[];
+}
+
+export type ArcBeatStatus = 'pending' | 'writing' | 'written' | 'stale';
+
+export interface ArcBeatVersion {
+  content: string;
+  narrationModel: LlmConfig | null;
+}
+
+export interface ArcBeat extends ArcPlanBeat {
+  status: ArcBeatStatus;
+  versions: ArcBeatVersion[];
+  selectedVersion: number;
+  // Set while status is 'stale': the earlier beat whose prose changed.
+  staleSinceBeatId?: string | null;
+}
+
+export interface ArcPlanContent<TBeat extends ArcPlanBeat = ArcPlanBeat> {
+  title: string;
+  destination: string;
+  stopAt: string;
+  ledger: ArcLedgerItem[];
+  beats: TBeat[];
+  plannerNote?: string;
+}
+
+export type ArcPlan = ArcPlanContent<ArcBeat>;
+
+export type ArcDraftStatus = 'planned' | 'writing' | 'paused' | 'ready';
+
+// A story arc that is still a draft. It lives beside storySegments and is
+// removed when the user accepts (commits) or discards it.
+export interface ArcDraft {
+  id: string;
+  revision: number;
+  status: ArcDraftStatus;
+  prompt: string;
+  checks: boolean;
+  anchorSegmentId: string | null;
+  plan: ArcPlan;
+  pausedReason?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Book {
   isActive?: boolean;
   bookId: string;
@@ -140,6 +204,7 @@ export interface Book {
   segmentSummaries: SegmentSummary[];
   chapters: Chapter[];
   longTermMemory: LongTermMemoryState;
+  arcDraft?: ArcDraft | null;
   ownerEmail?: string;
   guestId?: string;
   expiresAt?: Date;
@@ -161,7 +226,8 @@ export type AiGenerationFeature =
   | 'enhancer'
   | 'segmentSummarizer'
   | 'chapterSummarizer'
-  | 'longTermMemory';
+  | 'longTermMemory'
+  | 'storyArc';
 
 export interface GenerationProfile {
   temperature: number | null;

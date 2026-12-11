@@ -1,6 +1,13 @@
 # Story Arcs: many segments from one prompt
 
-Status: design proposal (no code yet) · rev 3 · 2026-12-11
+Status: Phase 1 implemented (§9); Phases 2–3 not started · rev 3 · 2026-12-11
+
+> **Phase 1 implementation notes** (where the code differs from or refines this design)
+> - The planner schema omits `maxLength`, because strict structured-output modes reject some string-length keywords. Lengths are enforced by server validation.
+> - `POST /arc/plan` calls the planner outside the guest-mutation transaction and persists inside it, because a planner call can outlast a MongoDB transaction.
+> - Redraft is available until the first segment has prose. After that, Replan from here (Phase 2) is the tool. The plan editor and `PUT /arc/plan` lock beats that have prose, and those beats always form a prefix of the plan.
+> - The beat route also takes `start`, `abort` and `keep` (clear a stale badge) actions, so a lost stream can be recovered on reload.
+> - Chapter summary edits are locked while a draft exists, because they feed the narration context.
 
 Companion files:
 - [prompts.md](prompts.md): draft planner and checker prompts, JSON schemas, validation rules
