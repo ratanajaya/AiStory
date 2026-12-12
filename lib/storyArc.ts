@@ -522,7 +522,10 @@ export function applyArcBeatAction(draft: ArcDraft, beatId: string, action: ArcB
     }
     case 'editDirection': {
       if (beat.status === 'writing') return fail('This segment is still being written.', 409);
-      return ok({ ...draft, plan: replaceBeat(draft.plan, index, { ...beat, direction: action.direction }) });
+      if (beat.direction === action.direction) return ok(draft);
+      // Every version was checked against the previous direction.
+      const versions = beat.versions.map((version) => ({ ...version, check: null }));
+      return ok({ ...draft, plan: replaceBeat(draft.plan, index, { ...beat, direction: action.direction, versions }) });
     }
     case 'keep': {
       if (beat.status !== 'stale') return ok(draft);
