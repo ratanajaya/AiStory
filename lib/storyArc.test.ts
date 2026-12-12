@@ -94,6 +94,30 @@ describe('applyPlanEdit', () => {
 });
 
 describe('draft state transitions', () => {
+  it('clears every version check when the direction changes, but preserves checks for an unchanged direction', () => {
+    const [a, b] = baseBeats();
+    const checked: ArcBeat = written(a, 'A1', 'A2');
+    checked.versions = checked.versions.map((version) => ({
+      ...version,
+      check: { verdict: 'on_track', issues: [], observedState: a.stateAfter, adjusted: false },
+    }));
+    const draft = draftWith([checked, written(b, 'B')]);
+    const unchanged = applyArcBeatAction(draft, a.id, { action: 'editDirection', direction: a.direction });
+    expect(unchanged).toEqual({ ok: true, value: draft });
+
+    const edited = applyArcBeatAction(draft, a.id, { action: 'editDirection', direction: 'Different events.' });
+    expect(edited.ok).toBe(true);
+    if (!edited.ok) return;
+    const beat = edited.value.plan.beats[0];
+    expect(beat.direction).toBe('Different events.');
+    expect(beat.versions).toEqual(checked.versions.map((version) => ({ ...version, check: null })));
+    expect(beat.selectedVersion).toBe(checked.selectedVersion);
+    expect(edited.value.plan.beats[1]).toBe(draft.plan.beats[1]);
+    // The old check cannot reappear by selecting a different version.
+    const selected = applyArcBeatAction(edited.value, a.id, { action: 'select', versionIndex: 0 });
+    expect(selected.ok && selected.value.plan.beats[0].versions[0].check).toBeNull();
+  });
+
   it('marks later written beats stale when earlier prose changes, and keep clears it', () => {
     const [a, b, c] = baseBeats();
     const draft = draftWith([written(a, 'A1', 'A2'), written(b, 'B1'), written(c, 'C1')]);

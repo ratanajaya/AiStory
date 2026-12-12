@@ -64,6 +64,7 @@ export default function useArcDraft(options: {
   const pauseRequested = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const hydrated = useRef(false);
+  const mounted = useRef(false);
 
   useEffect(() => {
     bookRef.current = book;
@@ -147,6 +148,7 @@ export default function useArcDraft(options: {
 
   /** Streams one beat and saves it as a new version. Returns false when it did not finish. */
   const writeBeat = useCallback(async (beatId: string, restore: 'pending' | 'written'): Promise<WriteResult> => {
+    if (!mounted.current || pauseRequested.current) return { ok: false, aborted: true };
     const activeTemplate = templateRef.current;
     if (!activeTemplate) return { ok: false, aborted: false, reason: 'The template is not loaded.' };
     const started = await patchBeat(beatId, { action: 'start' });
@@ -154,10 +156,14 @@ export default function useArcDraft(options: {
     if (!started || index < 0) return { ok: false, aborted: false, reason: 'The segment could not be started.' };
     const beat = started.plan.beats[index];
 
+    // Navigation or Pause may happen while the start request is in flight.
+    if (!mounted.current || pauseRequested.current) {
+      await patchBeat(beatId, { action: 'abort', restore }, true);
+      return { ok: false, aborted: true };
+    }
+
     const controller = new AbortController();
     abortRef.current = controller;
-    // Pause may have been pressed while the start request was in flight.
-    if (pauseRequested.current) controller.abort();
     let narrationModel: LlmConfig | null = null;
     setLive({ beatId, content: '', narrationModel: null });
     onStatusChange({ loading: true, text: `Writing arc segment ${index + 1} of ${started.plan.beats.length}...` });
@@ -217,6 +223,7 @@ export default function useArcDraft(options: {
    * stops once it returns.
    */
   const checkBeat = useCallback((beatId: string) => enqueue(async (): Promise<RequestResult<ArcBeatCheck>> => {
+    if (!mounted.current) return { ok: false, message: 'Arc writing stopped when the page was closed.' };
     const current = draftRef.current;
     const index = current?.plan.beats.findIndex((beat) => beat.id === beatId) ?? -1;
     if (!current || index < 0) return { ok: false, message: 'The segment is no longer in the draft.' };
@@ -245,6 +252,8 @@ export default function useArcDraft(options: {
   const writeChecked = useCallback(async (beatId: string, restore: 'pending' | 'written'): Promise<WriteResult> => {
     let result = await writeBeat(beatId, restore);
     for (let attempt = 0; result.ok && draftRef.current?.checks; attempt++) {
+      // A completed save may finish after navigation; do not start a new AI call.
+      if (!mounted.current) return { ok: false, aborted: true };
       const position = (draftRef.current?.plan.beats.findIndex((beat) => beat.id === beatId) ?? -1) + 1;
       const checked = await checkBeat(beatId);
       if (!checked.ok) {
@@ -261,7 +270,7 @@ export default function useArcDraft(options: {
   }, [checkBeat, writeBeat]);
 
   const withRunner = useCallback(async (task: () => Promise<void>) => {
-    if (runningRef.current) return;
+    if (!mounted.current || runningRef.current) return;
     runningRef.current = true;
     pauseRequested.current = false;
     setRunning(true);
@@ -395,7 +404,15 @@ export default function useArcDraft(options: {
     return true;
   }), [bookId, enqueue, onStatusChange, request, setDraft]);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      // Also stop between requests, when there is no active stream to abort.
+      pauseRequested.current = true;
+      abortRef.current?.abort();
+    };
+  }, []);
 
   return {
     draft,
