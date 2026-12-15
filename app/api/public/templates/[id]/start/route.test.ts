@@ -11,6 +11,7 @@ vi.mock('@/models', () => ({
   GuestWorkspaceModel: { updateOne: mocks.alive, findOne: () => ({ session: mocks.workspace }) },
 }));
 import { POST } from './route';
+import { createEmptyLongTermMemoryState } from '@/lib/bookMemory';
 const start = () => POST(new Request('http://localhost/api/public/templates/t1/start', { method: 'POST' }), { params: Promise.resolve({ id: 't1' }) });
 beforeEach(() => {
   vi.resetAllMocks();
@@ -49,4 +50,29 @@ it('excludes inactive public templates before making any private copies', async 
   expect(mocks.findOriginal).toHaveBeenCalledWith({ templateId: 't1', isPublic: true, isActive: { $ne: false }, ownerEmail: { $exists: true } });
   expect(mocks.templateCreate).not.toHaveBeenCalled();
   expect(mocks.bookCreate).not.toHaveBeenCalled();
+});
+
+it.each(['user', 'guest'])('copies public template memory and seeds a %s book inside the transaction', async kind => {
+  const filter = kind === 'user' ? { ownerEmail: 'owner@example.com' } : { guestId: 'g1' };
+  mocks.actor.mockResolvedValue({ kind, guestId: 'g1', filter });
+  const longTermMemory = { ...createEmptyLongTermMemoryState(), content: { schemaVersion: 1, entries: {
+    mara: { category: 'character', title: 'Mara', attributes: { role: 'Captain' } },
+  } }, revision: 5, checkpoint: { throughSegmentId: 'old', fingerprint: 'old' } };
+  mocks.original.mockResolvedValue({ name: 'Template', storyBackground: 'Background', writingStyle: 'Style', promptBuilder: {}, longTermMemory });
+  expect((await start()).status).toBe(201);
+  const copy = mocks.templateCreate.mock.calls[0][0][0];
+  const book = mocks.bookCreate.mock.calls[0][0][0];
+  expect(copy).toMatchObject({ ...filter, longTermMemory, isPublic: false });
+  expect(book.longTermMemory).toEqual({ ...createEmptyLongTermMemoryState(), content: longTermMemory.content });
+  expect(mocks.templateCreate.mock.calls[0][1]).toEqual({ session: mocks.session });
+  expect(mocks.bookCreate.mock.calls[0][1]).toEqual({ session: mocks.session });
+  book.longTermMemory.content.entries.mara.attributes.role = 'Sailor';
+  expect(copy.longTermMemory.content.entries.mara.attributes.role).toBe('Captain');
+});
+
+it.each([undefined, null])('starts public templates with unset memory %j using an empty book state', async longTermMemory => {
+  mocks.original.mockResolvedValue({ name: 'Template', storyBackground: 'Background', writingStyle: 'Style', promptBuilder: {}, longTermMemory });
+  expect((await start()).status).toBe(201);
+  expect(mocks.templateCreate.mock.calls[0][0][0].longTermMemory).toBeNull();
+  expect(mocks.bookCreate.mock.calls[0][0][0].longTermMemory).toEqual(createEmptyLongTermMemoryState());
 });

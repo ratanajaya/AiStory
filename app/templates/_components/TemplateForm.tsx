@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import type { BeforeSignInDetail } from '@/lib/guestSignInClient';
 import { useAlert } from '@/components/AlertBox';
 import { useRouter } from 'next/navigation';
@@ -15,6 +15,8 @@ import { Textarea } from '@/components/Textarea';
 import { TemplateSafeModel } from '@/types/extendedTypes';
 import _constant from '@/utils/_constant';
 import _util from '@/utils/_util';
+import { createEmptyLongTermMemoryState } from '@/lib/bookMemory';
+import { validateTemplateLongTermMemory } from '@/lib/templateMemory';
 
 interface TemplateFormProps {
   templateId?: string; // If provided, we're in edit mode
@@ -27,6 +29,7 @@ const emptyTemplate: TemplateSafeModel = {
   storyBackground: '',
   writingStyle: '',
   starterOutline: '',
+  longTermMemory: null,
   imageUrl: null,
   isPublic: false,
 };
@@ -40,6 +43,18 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
   const isEditMode = Boolean(templateId);
 
   const [formData, setFormData] = useState<TemplateSafeModel>(emptyTemplate);
+  const [memoryText, setMemoryText] = useState('');
+  const memoryResult = useMemo(() => {
+    if (_util.isNullOrWhitespace(memoryText)) return validateTemplateLongTermMemory(null);
+    try {
+      return validateTemplateLongTermMemory({
+        ...(formData.longTermMemory ?? createEmptyLongTermMemoryState()),
+        content: JSON.parse(memoryText),
+      });
+    } catch {
+      return { ok: false as const, message: 'Long-term memory must contain valid JSON.' };
+    }
+  }, [memoryText, formData.longTermMemory]);
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => { fetcher<{ isAdmin: boolean }>('/api/viewer', { silent: true }).then((viewer) => setIsAdmin(viewer.isAdmin)).catch(() => {}); }, [fetcher]);
   const [loading, setLoading] = useState(false);
@@ -90,9 +105,11 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
           storyBackground: _util.toInputString(data.storyBackground),
           writingStyle: _util.toInputString(data.writingStyle),
           starterOutline: _util.toInputString(data.starterOutline),
+          longTermMemory: data.longTermMemory ?? null,
           imageUrl: data.imageUrl ?? null,
           isPublic: data.isPublic ?? false,
         });
+        setMemoryText(data.longTermMemory ? JSON.stringify(data.longTermMemory.content, null, 2) : '');
       } catch {
       } finally {
         setFetchLoading(false);
@@ -105,20 +122,24 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
   }, [isEditMode, templateId, fetcher]);
 
   const saveTemplate = useCallback(async () => {
+    if (!memoryResult.ok) {
+      showAlert(memoryResult.message, { type: 'error' });
+      throw new Error(memoryResult.message);
+    }
     setLoading(true);
     try {
       const id = savedId.current;
       const saved = await fetcher<Template>(id ? `/api/templates/${id}` : '/api/templates', {
         method: id ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: formData.name, promptBuilder: formData.promptBuilder, storyBackground: formData.storyBackground, writingStyle: formData.writingStyle, starterOutline: formData.starterOutline, imageUrl: formData.imageUrl, ...(isAdmin ? { isPublic: formData.isPublic === true } : {}) }),
+        body: JSON.stringify({ name: formData.name, promptBuilder: formData.promptBuilder, storyBackground: formData.storyBackground, writingStyle: formData.writingStyle, starterOutline: formData.starterOutline, longTermMemory: memoryResult.value, imageUrl: formData.imageUrl, ...(isAdmin ? { isPublic: formData.isPublic === true } : {}) }),
         errorMessage: 'Failed to save template',
       });
       savedId.current = saved.templateId ?? undefined;
       dirty.current = false;
       return saved.templateId;
     } finally { setLoading(false); }
-  }, [fetcher, formData, isAdmin]);
+  }, [fetcher, formData, isAdmin, memoryResult, showAlert]);
 
   useEffect(() => {
     const beforeSignIn = (event: Event) => {
@@ -134,11 +155,16 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
         showAlert('Complete the name, background, and writing style so your template can be saved before sign-in.', { type: 'info' });
         return;
       }
+      if (!memoryResult.ok) {
+        handoff.preventDefault();
+        showAlert(memoryResult.message, { type: 'error' });
+        return;
+      }
       handoff.detail.pending.push(saveTemplate().then(() => { handoff.detail.returnTo = '/templates'; }));
     };
     window.addEventListener('aistory:before-signin', beforeSignIn);
     return () => window.removeEventListener('aistory:before-signin', beforeSignIn);
-  }, [loading, uploading, fetchLoading, formData, saveTemplate, showAlert]);
+  }, [loading, uploading, fetchLoading, formData, memoryResult, saveTemplate, showAlert]);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -214,6 +240,23 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
             rows={8}
             required
           />
+        </FormField>
+
+        <FormField label="Long-term memory:" htmlFor="template-long-term-memory" error={memoryResult.ok ? undefined : memoryResult.message}>
+          <Textarea
+            id="template-long-term-memory"
+            value={memoryText}
+            onChange={(event) => { dirty.current = true; setMemoryText(event.target.value); }}
+            aria-invalid={!memoryResult.ok}
+            aria-describedby={memoryResult.ok ? 'template-memory-help' : 'template-long-term-memory-error'}
+            rows={10}
+            className="font-mono"
+            placeholder={'{ "schemaVersion": 1, "entries": {} }'}
+          />
+          <p id="template-memory-help" className="text-sm text-muted-foreground">
+            Optional memory JSON, using the same format as the book memory editor. Leave blank for no memory.
+            New books start with a copy; changing this does not update existing books.
+          </p>
         </FormField>
 
         <FormField label="Starter Outline:">
