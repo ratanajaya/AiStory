@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createEmptyLongTermMemoryState } from '@/lib/bookMemory';
-import type { Template } from '@/types';
+import { buildBeatContextBook } from '@/lib/storyArc';
+import type { ArcBeat, Template } from '@/types';
 
 const mocks = vi.hoisted(() => ({ streamAiRequest: vi.fn(), showAlert: vi.fn() }));
 vi.mock('@/lib/aiStreamClient', () => ({
@@ -61,5 +62,44 @@ describe('redo candidate enhancer prompt', () => {
     expect(prompt).toContain('Earlier story');
     expect(prompt).toContain('Candidate story');
     expect(prompt).not.toContain('Original story');
+  });
+});
+
+describe('arc draft enhancer prompt', () => {
+  it('sees the earlier draft segments and the edited prose, but not the stored or later prose', async () => {
+    mocks.streamAiRequest.mockResolvedValue('Enhanced');
+    const template = {
+      templateId: 'template-1', name: 'Template', storyBackground: '', writingStyle: '', imageUrl: null,
+      promptBuilder: { enhancer: 'STORY {currentChapter}\nSEGMENT {selectedSegment}', enhancerSystem: null },
+    } as unknown as Template;
+    const beat = (id: string, prose: string): ArcBeat => ({
+      id, title: id, purpose: '', direction: `Direction ${id}`, stateAfter: [], status: 'written',
+      versions: [{ content: prose, narrationModel: null }], selectedVersion: 0,
+    });
+    const book = {
+      bookId: 'book-1', name: 'Book', templateId: 'template-1', chapters: [], segmentSummaries: [], longTermMemory: createEmptyLongTermMemoryState(),
+      storySegments: [{ id: '1', role: 'assistant' as const, day: 0, content: 'Committed story' }],
+    };
+    const plan = { title: 't', destination: '', stopAt: '', ledger: [], beats: [beat('a', 'Earlier beat'), beat('b', 'Stored prose'), beat('c', 'Later beat')] };
+    render(<SegmentEnhancerModal
+      template={template}
+      book={buildBeatContextBook(book, { plan }, 1)}
+      draftContent="Stored prose"
+      onClose={vi.fn()}
+      onSaveDraft={vi.fn()}
+    />);
+
+    const user = userEvent.setup();
+    const [editor] = await screen.findAllByRole('textbox');
+    await user.clear(editor);
+    await user.type(editor, 'Edited prose');
+    await user.click(screen.getByRole('button', { name: 'SEND' }));
+    await waitFor(() => expect(mocks.streamAiRequest).toHaveBeenCalledTimes(1));
+    const prompt = mocks.streamAiRequest.mock.calls[0][0].messages[0].content;
+    expect(prompt).toContain('Committed story');
+    expect(prompt).toContain('Earlier beat');
+    expect(prompt).toContain('SEGMENT Edited prose');
+    expect(prompt).not.toContain('Stored prose');
+    expect(prompt).not.toContain('Later beat');
   });
 });
