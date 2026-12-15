@@ -28,6 +28,7 @@ export default function ChapterDisplay(props: {
   bookId: string;
   bookName: string | null;
   onChapterUpdate: (updatedChapter: Chapter) => Promise<boolean>;
+  editDisabled?: boolean;
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -54,6 +55,7 @@ export default function ChapterDisplay(props: {
           type="button"
           className="mr-2 rounded-md p-1.5 text-muted-foreground opacity-0 transition-all hover:bg-elevated hover:text-foreground focus:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
           onClick={() => setIsEditing(true)}
+          disabled={props.editDisabled}
           aria-label={`Edit chapter ${props.chapter.title}`}
         >
           <EditIcon />

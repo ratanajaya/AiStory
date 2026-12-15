@@ -18,8 +18,18 @@ export interface AiEndpoint {
   }) => Promise<string>;
   chatStream: (systemMsg: string | null, userMsg: string, profile: GenerationProfile, onReceiveChunk: (content: string) => void) => Promise<void>;
   chatStreamFull: (systemMsg: string | null, messages: unknown[], profile: GenerationProfile, onReceiveChunk: (content: string) => void) => Promise<void>;
-  chatObjectFull: <T>(systemMsg: string | null, messages: unknown[], profile: GenerationProfile, schema: Record<string, unknown>) => Promise<T>;
+  chatObjectFull: <T>(systemMsg: string | null, messages: unknown[], profile: GenerationProfile, schema: Record<string, unknown>, output?: StructuredOutputName) => Promise<T>;
 }
+
+export interface StructuredOutputName {
+  name: string;
+  description: string;
+}
+
+const defaultStructuredOutputName: StructuredOutputName = {
+  name: 'long_term_memory_patch',
+  description: 'Sparse JSON Patch operations for the book long-term memory.',
+};
 
 interface StructuredOutputResultDiagnostics {
   finishReason?: string;
@@ -98,7 +108,7 @@ const createAiSdkEndpoint = (model: LanguageModel, structuredOutputModel: Langua
     ...(trialFunded ? { maxRetries: 0 } : {}),
   });
 
-  const chatObjectFull: AiEndpoint['chatObjectFull'] = async <T>(systemMsg: string | null, messages: unknown[], profile: GenerationProfile, schema: Record<string, unknown>) => {
+  const chatObjectFull: AiEndpoint['chatObjectFull'] = async <T>(systemMsg: string | null, messages: unknown[], profile: GenerationProfile, schema: Record<string, unknown>, output: StructuredOutputName = defaultStructuredOutputName) => {
     const systemPrompt: ModelMessage[] = systemMsg ? [{ role: 'system', content: systemMsg }] : [];
     const generationOptions = generationOptionsFor(profile);
     const outputBudgets = trialFunded ? [profile.maxOutputTokens] : profile.maxOutputTokens < 4_096
@@ -117,8 +127,8 @@ const createAiSdkEndpoint = (model: LanguageModel, structuredOutputModel: Langua
           ] as ModelMessage[],
           output: Output.object({
             schema: jsonSchema<T>(schema as Parameters<typeof jsonSchema>[0]),
-            name: 'long_term_memory_patch',
-            description: 'Sparse JSON Patch operations for the book long-term memory.',
+            name: output.name,
+            description: output.description,
           }),
           ...generationOptions,
           maxOutputTokens,

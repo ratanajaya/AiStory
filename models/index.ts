@@ -105,6 +105,9 @@ const BookSchema = new Schema<Book>({
       updatedAt: null,
     }),
   },
+  // Story arc draft, validated by lib/storyArc.ts and replaced whole on every
+  // revision-guarded write. Never part of storySegments.
+  arcDraft: { type: Schema.Types.Mixed, default: null },
   ownerEmail: { type: String },
   guestId: { type: String },
   expiresAt: { type: Date }
