@@ -4,6 +4,7 @@ vi.mock('@/lib/guest', () => ({ getActor: mocks.actor, sameOrigin: () => true, g
 vi.mock('@/lib/mongodb', () => ({ default: vi.fn() }));
 vi.mock('@/models', () => ({ TemplateModel: { findOneAndUpdate: mocks.update } }));
 import { PUT } from './route';
+import { createEmptyLongTermMemoryState } from '@/lib/bookMemory';
 const update = (starterOutline: unknown) => PUT(new Request('http://localhost/api/templates/t1', { method: 'PUT',
   body: JSON.stringify({ name: 'Template', storyBackground: 'Background', writingStyle: 'Style', starterOutline, ownerEmail: 'forged' }) }),
   { params: Promise.resolve({ id: 't1' }) });
@@ -33,5 +34,23 @@ it('rejects malformed creative prompts before updating the template', async () =
     name: 'Template', storyBackground: 'Background', writingStyle: 'Style', promptBuilder: { narrationStartEndRequest: false },
   }) }), { params: Promise.resolve({ id: 't1' }) });
   expect(response.status).toBe(400);
+  expect(mocks.update).not.toHaveBeenCalled();
+});
+
+it('updates and explicitly clears memory while preserving it for older clients that omit the field', async () => {
+  const save = (memory: object) => PUT(new Request('http://localhost/api/templates/t1', { method: 'PUT', body: JSON.stringify({
+    name: 'Template', storyBackground: 'Background', writingStyle: 'Style', ...memory,
+  }) }), { params: Promise.resolve({ id: 't1' }) });
+  const longTermMemory = { ...createEmptyLongTermMemoryState(), content: { schemaVersion: 1, entries: {
+    mara: { category: 'character', title: 'Mara', attributes: { role: 'Captain' } },
+  } } };
+  expect((await save({ longTermMemory })).status).toBe(200);
+  expect(mocks.update.mock.calls.at(-1)![1].longTermMemory).toEqual(longTermMemory);
+  expect((await save({ longTermMemory: null })).status).toBe(200);
+  expect(mocks.update.mock.calls.at(-1)![1].longTermMemory).toBeNull();
+  expect((await save({})).status).toBe(200);
+  expect(mocks.update.mock.calls.at(-1)![1]).not.toHaveProperty('longTermMemory');
+  mocks.update.mockClear();
+  expect((await save({ longTermMemory: { content: { schemaVersion: 2, entries: {} } } })).status).toBe(400);
   expect(mocks.update).not.toHaveBeenCalled();
 });

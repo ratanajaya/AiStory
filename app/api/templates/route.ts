@@ -8,6 +8,7 @@ import { visibleTemplate } from '@/lib/templateVisibility';
 import { errorResponse, errorResponseFromMessage } from '@/lib/apiError';
 import { validateTemplateNarrativeFields } from '@/lib/templateValidation';
 import { validatePromptBuilderConfig } from '@/lib/promptBuilderConfig';
+import { validateTemplateLongTermMemory } from '@/lib/templateMemory';
 
 export async function GET(request: Request) {
   try {
@@ -40,6 +41,8 @@ async function postHandler(request: Request) {
     }
     const promptResult = validatePromptBuilderConfig(body.promptBuilder);
     if (!promptResult.ok) return errorResponseFromMessage(promptResult.message, 400);
+    const memoryResult = validateTemplateLongTermMemory(body.longTermMemory);
+    if (!memoryResult.ok) return errorResponseFromMessage(memoryResult.message, 400);
 
     await dbConnect();
     if (actor.kind === 'guest' && await TemplateModel.countDocuments({ guestId: actor.guestId }) >= GUEST_STORAGE_LIMITS.templates) return errorResponseFromMessage('Guest template limit reached', 429);
@@ -49,6 +52,7 @@ async function postHandler(request: Request) {
       storyBackground: narrativeFieldsResult.value.storyBackground,
       writingStyle: narrativeFieldsResult.value.writingStyle,
       starterOutline: narrativeFieldsResult.value.starterOutline,
+      longTermMemory: memoryResult.value,
       imageUrl: body.imageUrl ?? null,
       promptBuilder: promptResult.value,
       isPublic: actor.isAdmin ? body.isPublic === true : false,

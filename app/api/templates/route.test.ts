@@ -12,6 +12,7 @@ vi.mock('@/lib/mongodb', () => ({ default: mocks.connect }));
 vi.mock('@/models', () => ({ TemplateModel: { find: mocks.find, create: mocks.create, countDocuments: mocks.countDocuments } }));
 
 import { GET, POST } from './route';
+import { createEmptyLongTermMemoryState } from '@/lib/bookMemory';
 
 const body = { name: 'A story', storyBackground: 'A quiet city', writingStyle: 'Plain', promptBuilder: {} };
 const request = (value: object) => new Request('http://localhost/api/templates', { method: 'POST', body: JSON.stringify(value) });
@@ -62,6 +63,24 @@ it('persists creative prompt overrides while dropping retired fields', async () 
 it('rejects invalid creative prompts before creating a template', async () => {
   expect((await POST(request({ ...body, promptBuilder: { narrationEventsSystem: 1 } }))).status).toBe(400);
   expect(mocks.create).not.toHaveBeenCalled();
+});
+
+it('persists the book memory state format and rejects malformed content before writing', async () => {
+  const longTermMemory = { ...createEmptyLongTermMemoryState(), content: { schemaVersion: 1, entries: {
+    mara: { category: 'character', title: 'Mara', attributes: { role: 'Captain' } },
+  } } };
+  const response = await POST(request({ ...body, longTermMemory }));
+  expect(response.status).toBe(201);
+  expect(await response.json()).toHaveProperty('longTermMemory', longTermMemory);
+  mocks.create.mockClear();
+  expect((await POST(request({ ...body, longTermMemory: { content: { schemaVersion: 2, entries: {} } } }))).status).toBe(400);
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+
+it.each([undefined, null])('defaults unset template memory %j to null', async longTermMemory => {
+  const response = await POST(request({ ...body, longTermMemory }));
+  expect(response.status).toBe(201);
+  expect(await response.json()).toHaveProperty('longTermMemory', null);
 });
 
 it.each([false, true])('lists templates with activeOnly=%s without excluding legacy records', async activeOnly => {

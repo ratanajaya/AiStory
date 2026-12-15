@@ -10,6 +10,7 @@ import { errorResponse, errorResponseFromMessage } from '@/lib/apiError';
 import type { DefaultValue } from '@/types';
 import _util from '@/utils/_util';
 import { mergePromptBuilderWithDefaults } from '@/lib/promptBuilderConfig';
+import { createBookMemoryFromTemplate } from '@/lib/templateMemory';
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!sameOrigin(request)) return errorResponseFromMessage('Invalid origin', 403);
@@ -38,8 +39,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       bookId = shortid.generate();
       const expiresAt = actor.kind === 'guest' ? (await GuestWorkspaceModel.findOne({ guestId: actor.guestId }).session(session))?.expiresAt : undefined;
       const ownership = { ...actor.filter, ...(expiresAt ? { expiresAt } : {}) };
-      await TemplateModel.create([{ templateId, name: original.name, storyBackground: original.storyBackground, writingStyle: original.writingStyle, starterOutline: _util.toInputString(original.starterOutline), imageUrl: original.imageUrl, promptBuilder, isPublic: false, ...ownership }], { session });
-      await BookModel.create([{ bookId, templateId, name: null, storySegments, segmentSummaries: [], chapters: [], ...ownership }], { session });
+      await TemplateModel.create([{ templateId, name: original.name, storyBackground: original.storyBackground, writingStyle: original.writingStyle, starterOutline: _util.toInputString(original.starterOutline), longTermMemory: original.longTermMemory ?? null, imageUrl: original.imageUrl, promptBuilder, isPublic: false, ...ownership }], { session });
+      await BookModel.create([{ bookId, templateId, name: null, storySegments, segmentSummaries: [], chapters: [], longTermMemory: createBookMemoryFromTemplate(original.longTermMemory), ...ownership }], { session });
     });
     return NextResponse.json({ bookId, ...(starterSegmentId && { starterSegmentId }) }, { status: 201 });
   } catch (error) {

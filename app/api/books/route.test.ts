@@ -5,6 +5,7 @@ vi.mock('@/lib/guest', () => ({ getActor: mocks.actor, getOrCreateActor: mocks.a
 vi.mock('@/lib/mongodb', () => ({ default: vi.fn() }));
 vi.mock('@/models', () => ({ TemplateModel: { find: mocks.findTemplates, findOne: mocks.template }, BookModel: { find: mocks.findBooks, create: mocks.create, countDocuments: mocks.count } }));
 import { GET, POST } from './route';
+import { createEmptyLongTermMemoryState } from '@/lib/bookMemory';
 const request = () => new Request('http://localhost/api/books', { method: 'POST', body: JSON.stringify({ templateId: 't1', starterOutline: 'Forged outline', ownerEmail: 'forged' }) });
 beforeEach(() => {
   vi.resetAllMocks();
@@ -59,4 +60,27 @@ it('keeps the default book list inclusive for management', async () => {
   expect(await (await GET(new Request('http://localhost/api/books'))).json()).toEqual([{ bookId: 'inactive', isActive: false }]);
   expect(mocks.findBooks).toHaveBeenCalledWith({ ownerEmail: 'owner@example.com' });
   expect(mocks.findTemplates).not.toHaveBeenCalled();
+});
+
+it.each(['user', 'guest'])('starts a %s book with server-owned template memory and a fresh checkpoint', async kind => {
+  const filter = kind === 'user' ? { ownerEmail: 'owner@example.com' } : { guestId: 'g1' };
+  mocks.actor.mockResolvedValue({ kind, guestId: 'g1', filter });
+  const content = { schemaVersion: 1, entries: {
+    mara: { category: 'character', title: 'Mara', attributes: { role: 'Captain' } },
+  } };
+  mocks.template.mockResolvedValue({ longTermMemory: {
+    content, revision: 8, checkpoint: { throughSegmentId: 'old', fingerprint: 'old' }, updatedAt: '2026-12-15',
+  } });
+  const response = await POST(new Request('http://localhost/api/books', { method: 'POST', body: JSON.stringify({
+    templateId: 't1', longTermMemory: createEmptyLongTermMemoryState(),
+  }) }));
+  expect(response.status).toBe(201);
+  expect(mocks.create.mock.calls[0][0].longTermMemory).toEqual({ ...createEmptyLongTermMemoryState(), content });
+  expect(mocks.template).toHaveBeenCalledWith({ templateId: 't1', ...filter });
+});
+
+it.each([undefined, null])('keeps new book memory empty for an unset template value %j', async longTermMemory => {
+  mocks.template.mockResolvedValue({ longTermMemory });
+  expect((await POST(request())).status).toBe(201);
+  expect(mocks.create.mock.calls[0][0].longTermMemory).toEqual(createEmptyLongTermMemoryState());
 });

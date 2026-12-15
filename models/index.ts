@@ -72,6 +72,7 @@ const TemplateSchema = new Schema<Template>({
   storyBackground: { type: String, required: true },
   writingStyle: { type: String, required: true },
   starterOutline: { type: String, default: '' },
+  longTermMemory: { type: LongTermMemorySchema, default: null },
   imageUrl: { type: String, default: null },
   ownerEmail: { type: String },
   guestId: { type: String },

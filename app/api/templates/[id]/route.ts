@@ -7,6 +7,7 @@ import { visibleTemplate } from '@/lib/templateVisibility';
 import { errorResponse, errorResponseFromMessage } from '@/lib/apiError';
 import { validateTemplateNarrativeFields } from '@/lib/templateValidation';
 import { validatePromptBuilderConfig } from '@/lib/promptBuilderConfig';
+import { validateTemplateLongTermMemory } from '@/lib/templateMemory';
 
 export async function GET(
   request: Request,
@@ -58,6 +59,8 @@ async function putHandler(
     }
     const promptResult = validatePromptBuilderConfig(body.promptBuilder);
     if (!promptResult.ok) return errorResponseFromMessage(promptResult.message, 400);
+    const memoryResult = validateTemplateLongTermMemory(body.longTermMemory);
+    if (!memoryResult.ok) return errorResponseFromMessage(memoryResult.message, 400);
 
     await dbConnect();
     const normalizedBody = {
@@ -65,6 +68,7 @@ async function putHandler(
       storyBackground: narrativeFieldsResult.value.storyBackground,
       writingStyle: narrativeFieldsResult.value.writingStyle,
       starterOutline: narrativeFieldsResult.value.starterOutline,
+      ...('longTermMemory' in body ? { longTermMemory: memoryResult.value } : {}),
       imageUrl: body.imageUrl ?? null,
       promptBuilder: promptResult.value,
       ...(actor.isAdmin ? { isPublic: body.isPublic === true } : {}),
