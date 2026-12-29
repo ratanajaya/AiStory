@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import _constant from '@/utils/_constant';
 import { Button } from '@/components/Button';
 import { Input } from '@/components/Input';
@@ -19,12 +19,14 @@ export default function ChapterWrapperModal(props: {
   onClose: () => void;
   onSave: (segmentIds: string[], newChapter: Chapter) => Promise<boolean>;
 }) {
-  const { template, book } = props;
+  const { template, book, segments } = props;
+  const chapterContent = useMemo(() => segments
+    .filter(s => s.role === 'assistant')
+    .map(s => s.content)
+    .join(_constant.newLine2), [segments]);
   const [values, setValues] = useState({
     chapterName: '',
-    content: '',
     summary: '',
-    userInput: '',
     summaryLoading: false,
   });
 
@@ -37,7 +39,11 @@ export default function ChapterWrapperModal(props: {
       summary: '',
     }));
 
-    const userMessage = _promptUtil.craftBookPrompt(template.promptBuilder.chapterSummarizer, template, book, null, true);
+    // Saved segment summaries can include prose beyond the selected chapter.
+    const userMessage = _promptUtil.craftBookPrompt(
+      template.promptBuilder.chapterSummarizer, template, book, null, false,
+      { currentChapter: chapterContent },
+    );
 
     try {
       const cleaned = await streamAiRequest(
@@ -62,13 +68,6 @@ export default function ChapterWrapperModal(props: {
     }
   }
 
-  useEffect(() => {
-    setValues(prev => ({
-      ...prev,
-      content: props.segments.filter(s => s.role === 'assistant').map(s => s.content).join(_constant.newLine2),
-    }));
-  }, [props.segments]);
-
   return (
     <Modal
       title="Wrap-Up Chapter"
@@ -81,7 +80,7 @@ export default function ChapterWrapperModal(props: {
         }
 
         await props.onSave(
-          props.segments.map(s => s.id),
+          segments.map(s => s.id),
           {
             id: new Date().getTime().toString(),
             title: values.chapterName,
@@ -107,7 +106,7 @@ export default function ChapterWrapperModal(props: {
         <div>
           <Textarea
             className="w-full"
-            value={values.content}
+            value={chapterContent}
             rows={20}
             readOnly
           />
