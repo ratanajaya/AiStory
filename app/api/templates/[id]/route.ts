@@ -7,6 +7,8 @@ import { visibleTemplate } from '@/lib/templateVisibility';
 import { errorResponse, errorResponseFromMessage } from '@/lib/apiError';
 import { validateTemplateNarrativeFields } from '@/lib/templateValidation';
 import { validatePromptBuilderConfig } from '@/lib/promptBuilderConfig';
+import { validateTemplateLongTermMemory } from '@/lib/templateMemory';
+import type { Template } from '@/types';
 
 export async function GET(
   request: Request,
@@ -47,28 +49,36 @@ async function putHandler(
 
     const { id } = await params;
     if (!sameOrigin(request)) return errorResponseFromMessage('Invalid origin', 403);
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
     if (!body || typeof body !== 'object' || Array.isArray(body)) return errorResponseFromMessage('Invalid template', 400);
     if ('isPublic' in body && !actor.isAdmin) return errorResponseFromMessage('Only admins can publish templates', 403);
-    if (!body || typeof body.name !== 'string' || !body.name.trim() || (body.imageUrl !== null && body.imageUrl !== undefined && typeof body.imageUrl !== 'string')) return errorResponseFromMessage('Invalid template fields', 400);
-    if ('isPublic' in body && typeof body.isPublic !== 'boolean') return errorResponseFromMessage('isPublic must be boolean', 400);
-    const narrativeFieldsResult = validateTemplateNarrativeFields(body);
-    if (!narrativeFieldsResult.ok) {
-      return errorResponseFromMessage(narrativeFieldsResult.message, 400);
+
+    const normalizedBody: Partial<Template> = {};
+    if ('promptBuilder' in body) {
+      const promptResult = validatePromptBuilderConfig(body.promptBuilder);
+      if (!promptResult.ok) return errorResponseFromMessage(promptResult.message, 400);
+      normalizedBody.promptBuilder = promptResult.value;
     }
-    const promptResult = validatePromptBuilderConfig(body.promptBuilder);
-    if (!promptResult.ok) return errorResponseFromMessage(promptResult.message, 400);
+
+    const promptsOnly = 'promptBuilder' in body && Object.keys(body).length === 1;
+    if (!promptsOnly) {
+      if (typeof body.name !== 'string' || !body.name.trim() || (body.imageUrl != null && typeof body.imageUrl !== 'string')) return errorResponseFromMessage('Invalid template fields', 400);
+      if ('isPublic' in body && typeof body.isPublic !== 'boolean') return errorResponseFromMessage('isPublic must be boolean', 400);
+      const narrativeFieldsResult = validateTemplateNarrativeFields(body);
+      if (!narrativeFieldsResult.ok) return errorResponseFromMessage(narrativeFieldsResult.message, 400);
+      const memoryResult = validateTemplateLongTermMemory(body.longTermMemory);
+      if (!memoryResult.ok) return errorResponseFromMessage(memoryResult.message, 400);
+
+      normalizedBody.name = body.name;
+      normalizedBody.storyBackground = narrativeFieldsResult.value.storyBackground;
+      normalizedBody.writingStyle = narrativeFieldsResult.value.writingStyle;
+      normalizedBody.starterOutline = narrativeFieldsResult.value.starterOutline;
+      normalizedBody.imageUrl = body.imageUrl ?? null;
+      if ('longTermMemory' in body) normalizedBody.longTermMemory = memoryResult.value;
+      if (actor.isAdmin && 'isPublic' in body) normalizedBody.isPublic = body.isPublic;
+    }
 
     await dbConnect();
-    const normalizedBody = {
-      name: body.name,
-      storyBackground: narrativeFieldsResult.value.storyBackground,
-      writingStyle: narrativeFieldsResult.value.writingStyle,
-      starterOutline: narrativeFieldsResult.value.starterOutline,
-      imageUrl: body.imageUrl ?? null,
-      promptBuilder: promptResult.value,
-      ...(actor.isAdmin ? { isPublic: body.isPublic === true } : {}),
-    };
     const template = await TemplateModel.findOneAndUpdate(
       { templateId: id, ...ownership },
       normalizedBody,

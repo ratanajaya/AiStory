@@ -2,6 +2,7 @@ import { GUEST_STORAGE_LIMITS } from '@/lib/guestLimits';
 import { NextResponse } from 'next/server';
 import shortid from 'shortid';
 import { createStarterSegments } from '@/lib/starterOutline';
+import { createBookMemoryFromTemplate } from '@/lib/templateMemory';
 import dbConnect from '@/lib/mongodb';
 import { BookModel, TemplateModel } from '@/models';
 import { getActor, getOrCreateActor, getGuestWorkspace, sameOrigin, guardGuestMutation } from '@/lib/guest';
@@ -66,12 +67,7 @@ async function postHandler(request: Request) {
       storySegments,
       segmentSummaries: [],
       chapters: [],
-      longTermMemory: {
-        content: { schemaVersion: 1, entries: {} },
-        revision: 0,
-        checkpoint: { throughSegmentId: null, fingerprint: null },
-        updatedAt: null,
-      },
+      longTermMemory: createBookMemoryFromTemplate(template.longTermMemory),
       ...ownership,
       ...expiresAt
     };

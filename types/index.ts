@@ -122,6 +122,7 @@ export interface Template {
   storyBackground: string;
   writingStyle: string;
   starterOutline?: string;
+  longTermMemory?: LongTermMemoryState | null;
   imageUrl: string | null;
   ownerEmail?: string;
   guestId?: string;
