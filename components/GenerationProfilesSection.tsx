@@ -12,6 +12,7 @@ const profileLabels: Record<AiGenerationFeature, string> = {
   chapterSummarizer: 'Chapter summarizer',
   longTermMemory: 'Long-term memory',
   storyArc: 'Story arc planner',
+  templateGenerator: 'Template generator',
 };
 
 const profileFeatures = Object.keys(profileLabels) as AiGenerationFeature[];

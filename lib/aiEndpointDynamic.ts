@@ -18,7 +18,7 @@ export interface AiEndpoint {
   }) => Promise<string>;
   chatStream: (systemMsg: string | null, userMsg: string, profile: GenerationProfile, onReceiveChunk: (content: string) => void) => Promise<void>;
   chatStreamFull: (systemMsg: string | null, messages: unknown[], profile: GenerationProfile, onReceiveChunk: (content: string) => void) => Promise<void>;
-  chatObjectFull: <T>(systemMsg: string | null, messages: unknown[], profile: GenerationProfile, schema: Record<string, unknown>, output?: StructuredOutputName) => Promise<T>;
+  chatObjectFull: <T>(systemMsg: string | null, messages: unknown[], profile: GenerationProfile, schema: Record<string, unknown>, output?: StructuredOutputName, abortSignal?: AbortSignal) => Promise<T>;
 }
 
 export interface StructuredOutputName {
@@ -108,7 +108,7 @@ const createAiSdkEndpoint = (model: LanguageModel, structuredOutputModel: Langua
     ...(trialFunded ? { maxRetries: 0 } : {}),
   });
 
-  const chatObjectFull: AiEndpoint['chatObjectFull'] = async <T>(systemMsg: string | null, messages: unknown[], profile: GenerationProfile, schema: Record<string, unknown>, output: StructuredOutputName = defaultStructuredOutputName) => {
+  const chatObjectFull: AiEndpoint['chatObjectFull'] = async <T>(systemMsg: string | null, messages: unknown[], profile: GenerationProfile, schema: Record<string, unknown>, output: StructuredOutputName = defaultStructuredOutputName, abortSignal?: AbortSignal) => {
     const systemPrompt: ModelMessage[] = systemMsg ? [{ role: 'system', content: systemMsg }] : [];
     const generationOptions = generationOptionsFor(profile);
     const outputBudgets = trialFunded ? [profile.maxOutputTokens] : profile.maxOutputTokens < 4_096
@@ -131,6 +131,7 @@ const createAiSdkEndpoint = (model: LanguageModel, structuredOutputModel: Langua
             description: output.description,
           }),
           ...generationOptions,
+          ...(abortSignal ? { abortSignal } : {}),
           maxOutputTokens,
         });
       } catch (error) {

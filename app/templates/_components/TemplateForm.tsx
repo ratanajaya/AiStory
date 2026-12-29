@@ -17,12 +17,15 @@ import _constant from '@/utils/_constant';
 import _util from '@/utils/_util';
 import { createEmptyLongTermMemoryState } from '@/lib/bookMemory';
 import { validateTemplateLongTermMemory } from '@/lib/templateMemory';
+import TemplateGenerator from '@/app/templates/_components/TemplateGenerator';
+import type { GeneratedTemplate } from '@/lib/templateGeneration';
 
 interface TemplateFormProps {
   templateId?: string; // If provided, we're in edit mode
 }
 
 type SaveSection = 'template' | 'prompts' | 'all';
+type Viewer = { kind: 'visitor' | 'guest' | 'user'; isAdmin: boolean };
 
 const emptyTemplate: TemplateSafeModel = {
   templateId: null,
@@ -58,13 +61,30 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
       return { ok: false as const, message: 'Long-term memory must contain valid JSON.' };
     }
   }, [memoryText, formData.longTermMemory]);
-  const [isAdmin, setIsAdmin] = useState(false);
-  useEffect(() => { fetcher<{ isAdmin: boolean }>('/api/viewer', { silent: true }).then((viewer) => setIsAdmin(viewer.isAdmin)).catch(() => {}); }, [fetcher]);
+  const [viewer, setViewer] = useState<Viewer | null>(null);
+  const isAdmin = viewer?.isAdmin === true;
+  useEffect(() => {
+    fetcher<Viewer>('/api/viewer', { silent: true }).then(setViewer).catch(() => {});
+  }, [fetcher]);
   const [saving, setSaving] = useState<SaveSection | null>(null);
   const [lastSaved, setLastSaved] = useState<SaveSection | null>(null);
   const [fetchLoading, setFetchLoading] = useState(isEditMode);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  async function ensureGenerationSession() {
+    const actor = viewer ?? await fetcher<Viewer>('/api/viewer', { silent: true });
+    if (actor.kind === 'visitor') {
+      await fetcher('/api/guest/session', { method: 'POST', silent: true });
+      setViewer({ kind: 'guest', isAdmin: false });
+    }
+  }
+
+  function applyGeneratedTemplate({ longTermMemory, ...fields }: Partial<GeneratedTemplate>) {
+    setFormData(previous => ({ ...previous, ...fields }));
+    if (longTermMemory) setMemoryText(JSON.stringify(longTermMemory, null, 2));
+    setTemplateDirty(true);
+  }
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -238,6 +258,20 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
   return (
     <fieldset disabled={saving !== null} className="min-w-0">
       <h1 className="text-2xl font-bold mb-4 text-secondary">{isEditMode ? 'Edit Template' : 'Create New Template'}</h1>
+
+      {!isEditMode && (
+        <TemplateGenerator
+          current={{
+            name: formData.name,
+            storyBackground: formData.storyBackground,
+            writingStyle: formData.writingStyle,
+            longTermMemory: memoryText,
+            starterOutline: formData.starterOutline,
+          }}
+          ensureSession={ensureGenerationSession}
+          onApply={applyGeneratedTemplate}
+        />
+      )}
 
       <form onSubmit={(event) => {
         event.preventDefault();

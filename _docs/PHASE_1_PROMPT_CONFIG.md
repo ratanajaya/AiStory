@@ -25,6 +25,9 @@ Use the following values in the Generation Profiles section. Leave **Use provide
 | Segment summarizer | `null` | 500 | 60,000 ms | 1 |
 | Chapter summarizer | `null` | 700 | 60,000 ms | 1 |
 | Long-term memory | `null` | 4,096 | 120,000 ms | 1 |
+| Template generator | `null` | 4,096 | 120,000 ms | 1 |
+
+The template generator uses an application-owned prompt and structured output to produce a draft from the idea alone. Optional character memory and an opening outline are generated in the same request. Each trial-funded generation or regeneration uses one text call with retries disabled. Users review the draft before applying fields to the create form.
 
 ## Long-term memory updater
 
