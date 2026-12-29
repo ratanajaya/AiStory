@@ -1,6 +1,6 @@
 'use client';
 
-import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, keymap, placeholder } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
@@ -13,6 +13,7 @@ import {
 export type SegmentDirectionEditorHandle = { getContent(): string };
 
 type Props = {
+  children: ReactNode;
   ref?: Ref<SegmentDirectionEditorHandle>;
   initialValue: string;
   ready: boolean;
@@ -114,24 +115,27 @@ export function SegmentDirectionEditor({ ref, ...props }: Props) {
     const view = viewRef.current;
     if (view) { view.focus(); action(view); }
   };
-  const buttonClass = 'min-h-9 px-2 text-xs text-primary underline disabled:opacity-60';
+  const buttonClass = 'min-h-9 rounded px-2 text-xs text-primary hover:bg-muted disabled:opacity-60 sm:min-h-7';
   const keepFocus = (event: React.PointerEvent | React.MouseEvent) => event.preventDefault();
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-1">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-2">
+        {props.children}
+        {props.autocompleteEnabled && (
+          <div role="toolbar" aria-label="Autocomplete" className="autocomplete-toolbar ml-auto flex flex-wrap items-center justify-end gap-1">
+            {status.suggestion ? <>
+              <button type="button" className={buttonClass} onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={() => run(view => acceptSuggestion(view, 'all'))}>Accept suggestion <kbd>Tab</kbd></button>
+              <button type="button" className={buttonClass} title="Ctrl/Cmd+Right" onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={() => run(view => acceptSuggestion(view, 'word'))}>Word</button>
+              <button type="button" className={buttonClass} onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={() => run(dismissSuggestion)}>Dismiss</button>
+            </> : <>
+              <button type="button" className={buttonClass} title="Alt+Backslash" disabled={status.loading} onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={() => run(triggerSuggestion)}>{status.loading ? 'Thinking…' : 'Suggest'}</button>
+              {status.loading && <button type="button" className={buttonClass} onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={() => run(dismissSuggestion)}>Cancel</button>}
+            </>}
+          </div>
+        )}
+      </div>
       <div ref={host} className={`min-h-0 flex-1 overflow-hidden rounded-md border border-input text-sm shadow-sm focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40 ${props.disabled ? 'bg-muted opacity-60' : 'bg-background'}`} />
-      {props.autocompleteEnabled && (
-        <div role="toolbar" aria-label="Autocomplete" className="flex shrink-0 flex-wrap items-center gap-1">
-          {status.suggestion ? <>
-            <button type="button" className={buttonClass} onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={() => run(view => acceptSuggestion(view, 'all'))}>Accept suggestion <kbd>Tab</kbd></button>
-            <button type="button" className={buttonClass} title="Ctrl/Cmd+Right" onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={() => run(view => acceptSuggestion(view, 'word'))}>Word</button>
-            <button type="button" className={buttonClass} onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={() => run(dismissSuggestion)}>Dismiss</button>
-          </> : <>
-            <button type="button" className={buttonClass} title="Alt+Backslash" disabled={status.loading} onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={() => run(triggerSuggestion)}>{status.loading ? 'Thinking…' : 'Suggest'}</button>
-            {status.loading && <button type="button" className={buttonClass} onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={() => run(dismissSuggestion)}>Cancel</button>}
-          </>}
-        </div>
-      )}
       <div className="sr-only" role="status" aria-live="polite">
         {status.suggestion ? `Suggestion: ${status.suggestion.text}. Press Tab to accept or Escape to dismiss.` : status.loading ? 'Loading suggestion.' : ''}
       </div>

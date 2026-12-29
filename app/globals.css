@@ -88,3 +88,10 @@ input, select, textarea, audio { accent-color: var(--primary); }
 button.bg-primary, a.bg-primary { background-image: linear-gradient(110deg,#ffffff1c,transparent); }
 button.border-input:hover { border-color: #e5bc76aa; }
 [role=alert].bg-elevated { background: linear-gradient(115deg,#2d202c,#1b2231); }
+
+/* The centered editor can extend behind the floating audio panel (20rem + 1.5rem inset). */
+@media (min-width: 40rem) {
+  body:has(.book-audio-panel) .autocomplete-toolbar {
+    margin-right: max(0px, calc(50% + 22rem - 50vw));
+  }
+}

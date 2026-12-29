@@ -72,8 +72,19 @@ export default function useInputPanel(props:{
   const element = (
     <Panel defaultSize={18} minSize={5} order={3}>
       <div className='flex h-full min-w-0 flex-col gap-1'>
-        <div className="flex shrink-0 items-center gap-2">
-          <div role="group" aria-label="Writing mode" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
+        <SegmentDirectionEditor
+          key={props.book.bookId}
+          ref={inputRef}
+          initialValue={_util.toInputString(props.book.draftOutline)}
+          ready={props.ready}
+          disabled={Boolean(props.disabled)}
+          autocompleteEnabled={autocomplete.enabled}
+          scope={autocomplete.scope}
+          placeholder={mode === 'outline' ? `${props.inputTag} ${narrationModes[mode].placeholder}` : narrationModes[mode].placeholder}
+          onChange={scheduleDraftSave}
+          fetchCompletion={autocomplete.fetchCompletion}
+        >
+          <div role="group" aria-label="Writing mode" className="flex min-w-0 gap-1 overflow-x-auto">
             {narrationModeIds.map(value => (
               <Tooltip key={value} content={narrationModes[value].description} triggerClassName='inline-flex shrink-0'>
                 <Button
@@ -88,19 +99,7 @@ export default function useInputPanel(props:{
               </Tooltip>
             ))}
           </div>
-        </div>
-        <SegmentDirectionEditor
-          key={props.book.bookId}
-          ref={inputRef}
-          initialValue={_util.toInputString(props.book.draftOutline)}
-          ready={props.ready}
-          disabled={Boolean(props.disabled)}
-          autocompleteEnabled={autocomplete.enabled}
-          scope={autocomplete.scope}
-          placeholder={mode === 'outline' ? `${props.inputTag} ${narrationModes[mode].placeholder}` : narrationModes[mode].placeholder}
-          onChange={scheduleDraftSave}
-          fetchCompletion={autocomplete.fetchCompletion}
-        />
+        </SegmentDirectionEditor>
         {autocomplete.needsKey && (
           <div className="shrink-0 text-xs text-muted-foreground">
             Autocomplete needs a provider key.{' '}

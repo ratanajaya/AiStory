@@ -61,7 +61,7 @@ export default function BookNameEditor({
   };
 
   return (
-    <div className="mb-4 flex items-center gap-2 group">
+    <div className="group mr-12 flex min-w-0 items-center gap-2 sm:mr-0 sm:flex-1">
       {isEditingName ? (
         <>
           <Input
@@ -69,7 +69,7 @@ export default function BookNameEditor({
             value={editedName}
             onChange={(e) => setEditedName(e.target.value)}
             placeholder="Enter book name"
-            className="text-xl font-bold"
+            className="h-8! font-semibold"
             autoFocus
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
@@ -106,7 +106,7 @@ export default function BookNameEditor({
         </>
       ) : (
         <>
-          <h1 className="text-2xl font-bold">
+          <h1 className="truncate text-base font-semibold" title={bookName || 'Untitled Book'}>
             {bookName || 'Untitled Book'}
           </h1>
           <button
@@ -114,7 +114,7 @@ export default function BookNameEditor({
               setIsEditingName(true);
               setEditedName(bookName || '');
             }}
-            className="p-1.5 rounded hover:bg-muted opacity-0 group-hover:opacity-100 transition-opacity"
+            className="shrink-0 rounded p-1.5 opacity-70 transition-opacity hover:bg-muted group-hover:opacity-100 focus-visible:opacity-100"
             disabled={disabled}
             title="Edit Name"
           >
