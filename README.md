@@ -21,6 +21,8 @@ Configure `.env.local`:
 npm run dev
 ```
 
+For social sharing, the preview image uses the Vercel production domain by default. On other hosts or to use a custom domain, set `SITE_URL` to the public origin (for example, `https://stories.example.com`) before building.
+
 Open http://localhost:7002. Provider keys and default model selections are stored in settings, with per-account overrides. Use **Save & test** to verify a selection; guests can configure keys under **Use your own API key**.
 
 ```bash

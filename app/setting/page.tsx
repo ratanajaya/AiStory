@@ -123,8 +123,8 @@ export default function SettingPage() {
 
   if (fetchLoading) {
     return (
-      <div className="p-8 max-w-3xl">
-        <h1 className="text-2xl font-bold mb-4 text-secondary">Default Settings</h1>
+      <div className="studio settings">
+        <h1 className="mb-6">Default Settings</h1>
         <div>Loading settings...</div>
       </div>
     );
@@ -147,43 +147,58 @@ export default function SettingPage() {
   const saveDisabled = loading || Boolean(llmError);
 
   return (
-    <div className="p-8 max-w-3xl">
-      <h1 className="text-2xl font-bold mb-4 text-secondary">Settings</h1>
+    <div className="studio settings">
+      <h1 className="mb-6">Settings</h1>
+      <nav className="settings-index" aria-label="Settings sections">
+        <a href="#prompts">Prompts</a>
+        <a href="#profiles">Profiles</a>
+        <a href="#models">Models</a>
+        <a href="#api-keys">API keys</a>
+        <a href="#speech">Speech</a>
+      </nav>
 
-      <form onSubmit={saveSettings} className="space-y-4">
-        <PromptEditorSection
-          promptBuilder={formData.promptBuilder}
-          onPromptBuilderChange={handlePromptBuilderChange}
-          promptBuilderLegend="Default Prompt Builder"
-        />
+      <form onSubmit={saveSettings} className="space-y-6">
+        <div id="prompts" className="settings-group">
+          <PromptEditorSection
+            promptBuilder={formData.promptBuilder}
+            onPromptBuilderChange={handlePromptBuilderChange}
+            promptBuilderLegend="Default Prompt Builder"
+          />
+        </div>
 
-        <GenerationProfilesSection
-          generationProfiles={formData.generationProfiles}
-          onChange={(generationProfiles) => setFormData((prev) => ({ ...prev, generationProfiles }))}
-        />
+        <div id="profiles" className="settings-group">
+          <GenerationProfilesSection
+            generationProfiles={formData.generationProfiles}
+            onChange={(generationProfiles) => setFormData((prev) => ({ ...prev, generationProfiles }))}
+          />
+        </div>
 
-        <AiSettingsSection
-          selectedService={formData.selectedLlm.service}
-          selectedModel={formData.selectedLlm.model}
-          apiKey={keys.draft}
-          onModelChange={selectedLlm => setFormData(previous => ({ ...previous, selectedLlm }))}
-          onApiKeyChange={keys.updateKey}
-          onApiKeyBlur={keys.onKeyBlur}
-          keysDisabled={loading}
-          llmError={llmError}
-          autocomplete={{
-            value: formData.autocomplete,
-            onChange: autocomplete => setFormData(previous => ({ ...previous, autocomplete })),
-            modelKeys: keys.modelKeys,
-            scope: 'defaults',
-            disabled: loading,
-          }}
-          variant="page"
-        />
+        <div id="models" className="settings-group">
+          <AiSettingsSection
+            selectedService={formData.selectedLlm.service}
+            selectedModel={formData.selectedLlm.model}
+            apiKey={keys.draft}
+            onModelChange={selectedLlm => setFormData(previous => ({ ...previous, selectedLlm }))}
+            onApiKeyChange={keys.updateKey}
+            onApiKeyBlur={keys.onKeyBlur}
+            keysDisabled={loading}
+            llmError={llmError}
+            autocomplete={{
+              value: formData.autocomplete,
+              onChange: autocomplete => setFormData(previous => ({ ...previous, autocomplete })),
+              modelKeys: keys.modelKeys,
+              scope: 'defaults',
+              disabled: loading,
+            }}
+            variant="page"
+          />
+        </div>
 
-        <TtsSettingsSection scope="defaults" value={formData.selectedTts ?? resolveTtsConfig(null)} onChange={(selectedTts) => setFormData(previous => ({ ...previous, selectedTts }))} credentialsDirty={keys.ttsKeysDirty} />
+        <div id="speech" className="settings-group">
+          <TtsSettingsSection scope="defaults" value={formData.selectedTts ?? resolveTtsConfig(null)} onChange={(selectedTts) => setFormData(previous => ({ ...previous, selectedTts }))} credentialsDirty={keys.ttsKeysDirty} />
+        </div>
 
-        <div className="flex gap-4 items-center">
+        <div className="settings-save flex flex-wrap gap-4 items-center">
           <Button type="submit" disabled={saveDisabled} variant="primary">
             {savingMode === 'save' ? 'Saving...' : 'Save Settings'}
           </Button>

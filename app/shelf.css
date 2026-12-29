@@ -1,0 +1,62 @@
+/* Personal library and covers */
+.shelf { margin: 56px auto 0; max-width: 1060px; }
+.shelf-heading { justify-content: space-between; margin-bottom: 16px; gap: 8px; flex-wrap: wrap; }
+.shelf-heading h2, .studio h2 { font: 500 32px/1.15 var(--display); letter-spacing: -.025em; }
+.shelf-heading a, .row-actions, .book-links { font-size: 14px; }
+.shelf-item, .resume, .empty-shelf, .volume, .studio-panel {
+  padding: 20px; border: 1px solid var(--border); border-radius: 14px;
+  background: linear-gradient(118deg, #181e2e, #111622);
+  box-shadow: 0 8px 32px #03061033;
+}
+.empty-shelf { text-align: center; color: var(--muted-foreground); padding: 48px 20px; }
+.empty-shelf::before {
+  content: ''; display: block; width: 64px; height: 60px;
+  background: url('/logo.svg') center/contain no-repeat; margin: 0 auto 16px;
+}
+.empty-shelf button { margin-top: 16px; }
+.shelf-item { display: flex; align-items: center; gap: 20px; }
+.shelf-item + .shelf-item:not(a), .volume + .volume { margin-top: 12px; }
+.shelf-item h3, .volume h3, .resume strong { font: 500 24px/1.18 var(--display); overflow-wrap: anywhere; }
+.row-actions { gap: 18px; }
+.row-actions a:hover, .row-actions button:hover { text-decoration: underline; }
+.book-links { display: flex; flex-wrap: wrap; gap: 5px 16px; color: #eac88f; margin-top: 5px; overflow-wrap: anywhere; }
+.resume { padding: 12px 18px; max-width: 580px; margin: 24px auto 0; gap: 16px; }
+.resume strong { margin-top: 4px; font-size: 21px; }
+.resume svg { margin-left: auto; flex-shrink: 0; }
+.resume .mini-cover { width: 40px; }
+.resume:hover, .shelf-item:hover, .volume:hover { border-color: #ddc28780; }
+.mini-cover, .live-cover {
+  display: block; position: relative; isolation: isolate; overflow: hidden;
+  width: 68px; aspect-ratio: 4/5; flex: none;
+  border-radius: 4px 8px 8px 4px; box-shadow: 0 5px 15px #0006;
+}
+.mini-cover::after, .live-cover::after, .engraving::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  border: 1px solid #ffe2b038;
+  background: linear-gradient(90deg,#0002 1%,#fff2 3%,#0002 5%,transparent 8%);
+}
+.engraving {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  background: url('/sky.svg') 50% 35%/440px, radial-gradient(ellipse at 52% 30%,var(--cloth),#101321);
+}
+.engraving-0 { --cloth: #2b6263; }
+.engraving-1 { --cloth: #804657; }
+.engraving-2 { --cloth: #444881; }
+.engraving-3 { --cloth: #8f643a; }
+.engraving::before { inset: 6%; border: 1px solid #ffe4ad99; background: none; }
+.engraving span {
+  width: 56%; aspect-ratio: 1; border-radius: 50%; border: 1px solid #ffe0a080;
+  background: url('/logo.svg') center/72% no-repeat; box-shadow: 0 0 0 4px #0e122133,0 0 0 5px #ffe0a03b;
+}
+.live-cover { width: 100%; border-radius: 6px 14px 14px 6px; }
+.live-cover .engraving span, .jacket .engraving span { transform: translateY(-32%); }
+.live-cover strong {
+  position: absolute; inset: auto 0 0; background: linear-gradient(transparent,#070913de 55%);
+  padding: 20% 10% 12%; font: 500 28px/1.1 var(--display); text-align: center; overflow-wrap: anywhere;
+}
+.live-cover strong span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+@media (max-width: 759px) {
+  .shelf-item { gap: 14px; flex-wrap: wrap; padding: 14px; }
+  .row-actions { width: 100%; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 14px; }
+}

@@ -25,7 +25,7 @@ function cacheKey(service: LLMService, apiKey?: string | null, scope?: 'defaults
   return JSON.stringify([service, scope, apiKey === null ? null : _util.toIdentifierString(apiKey)]);
 }
 
-export function AiModelCatalogProvider({ children }: { children: React.ReactNode }) {
+export function AiModelCatalogProvider({ children, preload = true }: { children: React.ReactNode; preload?: boolean }) {
   const { fetcher } = useFetcher();
   const [entries, setEntries] = useState<Record<string, CatalogEntry>>({});
   const entriesRef = useRef<Record<string, CatalogEntry>>({});
@@ -76,8 +76,9 @@ export function AiModelCatalogProvider({ children }: { children: React.ReactNode
   }, [fetcher, setEntry]);
 
   useEffect(() => {
+    if (!preload) return;
     for (const service of supportedLlmServices) void loadModels(service);
-  }, [loadModels]);
+  }, [loadModels, preload]);
 
   const getEntry = useCallback((service: LLMService, apiKey?: string | null, scope?: 'defaults') => {
     return entries[cacheKey(service, apiKey, scope)] ?? loadingEntry;

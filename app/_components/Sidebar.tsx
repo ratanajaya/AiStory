@@ -173,8 +173,8 @@ export function Sidebar({
 
   if (viewerKind !== 'user') return (<>
     {isOpen && <div className="fixed inset-0 z-40 bg-black/50" onClick={onClose} />}
-    <div className={`fixed right-0 top-0 z-50 flex h-full w-80 flex-col border-l border-border bg-card p-5 transition-transform ${isOpen ? 'translate-x-0' : 'translate-x-full'}`}>
-      <button className="self-end" onClick={onClose} aria-label="Close sidebar">?</button><h2 className="mb-5 font-bold">AI Story</h2>
+    <div inert={!isOpen} className={`fixed right-0 top-0 z-50 flex h-full w-80 flex-col border-l border-border bg-card p-5 transition-transform ${isOpen ? 'translate-x-0' : 'translate-x-full'}`}>
+      <button className="self-end" onClick={onClose} aria-label="Close sidebar">×</button><h2 className="mb-5 font-bold">AI Story</h2>
       <Link className="mb-3" href="/" onClick={onClose}>Library</Link><Link className="mb-3" href="/templates" onClick={onClose}>Templates</Link>
       {viewerKind && <button className="mb-3 text-left" onClick={() => { window.dispatchEvent(new Event('aistory:keys')); onClose(); }}>Use your own API key</button>}
       <SignInToKeepLink onNavigate={onClose} />
@@ -190,6 +190,7 @@ export function Sidebar({
 
       {/* Sidebar */}
       <div
+        inert={!isOpen}
         ref={sidebarRef}
         className={`fixed top-0 right-0 h-full w-80 bg-card border-l border-border z-50 transform transition-transform duration-300 ease-in-out flex flex-col ${
           isOpen ? "translate-x-0" : "translate-x-full"

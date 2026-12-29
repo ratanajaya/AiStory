@@ -142,7 +142,7 @@ export default function TemplateGenerator({ current, ensureSession, onApply }: T
   }
 
   return (
-    <details open className="mb-6 rounded-lg border border-border bg-card p-4">
+    <details open className="studio-panel idea-panel mb-6">
       <summary className="cursor-pointer font-semibold">Generate from Idea</summary>
       <div className="mt-3 space-y-3">
         <label htmlFor="template-idea" className="block text-sm text-muted-foreground">
@@ -151,7 +151,7 @@ export default function TemplateGenerator({ current, ensureSession, onApply }: T
         <Textarea
           id="template-idea"
           aria-label="Story idea"
-          placeholder="A retired assassin opens a bakery in a town where everyone has a secret."
+          placeholder="A lighthouse keeper starts receiving letters from ships that sank a century ago…"
           rows={3}
           value={idea}
           disabled={generating}
@@ -167,7 +167,7 @@ export default function TemplateGenerator({ current, ensureSession, onApply }: T
             Generate Starter Outline
           </label>
         </div>
-        <Button type="button" variant="secondary" disabled={!idea.trim() || generating} onClick={generate}>
+        <Button type="button" variant="primary" disabled={!idea.trim() || generating} onClick={generate}>
           Generate Template
         </Button>
         <TrialActionNotice kind="text" />

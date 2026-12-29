@@ -1,19 +1,23 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { bookStartUrl, type BookStartResponse } from '@/lib/starterOutline';
 import { useFetcher } from '@/components/FetcherProvider';
-import { Card } from '@/components/Card';
+import { ViewerContext } from '@/app/_components/GuestAccess';
+import ReleasedBookGrid from '@/app/_components/ReleasedBookGrid';
+import { Arrow } from '@/app/_components/Brand';
+import Cover from '@/app/_components/Cover';
 import {
-  HomepageBook,
-  HomepageTemplate,
-  sortTemplatesByBookActivity,
+  type HomepageBook, type HomepageTemplate, sortTemplatesByBookActivity, getBookActivityTimestamp,
 } from './templateCardActivity';
 
-export default function TemplateCardGrid() {
+export default function TemplateCardGrid({ children }: { children: ReactNode }) {
+  const viewer = useContext(ViewerContext);
+  const kind = viewer?.kind;
+  const [pending, setPending] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [templates, setTemplates] = useState<HomepageTemplate[]>([]);
   const [books, setBooks] = useState<HomepageBook[]>([]);
   const [loading, setLoading] = useState(true);
@@ -21,11 +25,17 @@ export default function TemplateCardGrid() {
   const router = useRouter();
 
   useEffect(() => {
+    if (!kind || kind === 'visitor') {
+      setBooks([]);
+      setTemplates([]);
+      return;
+    }
     let cancelled = false;
 
     const fetchData = async () => {
       try {
         setLoading(true);
+        setFailed(false);
         const [templatesData, booksData] = await Promise.all([
           fetcher<HomepageTemplate[]>('/api/templates?activeOnly=true', {
             errorMessage: 'Failed to fetch templates',
@@ -39,6 +49,7 @@ export default function TemplateCardGrid() {
           setBooks(booksData);
         }
       } catch {
+        if (!cancelled) setFailed(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -46,9 +57,11 @@ export default function TemplateCardGrid() {
 
     fetchData();
     return () => { cancelled = true; };
-  }, [fetcher]);
+  }, [fetcher, kind]);
 
   const handleCreateBook = async (templateId: string) => {
+    if (pending) return;
+    setPending(templateId);
     try {
       const result = await fetcher<BookStartResponse>('/api/books', {
         method: 'POST',
@@ -60,159 +73,50 @@ export default function TemplateCardGrid() {
         router.push(bookStartUrl(result));
       }
     } catch {
+      setPending(null);
     }
   };
 
-  const getBooksForTemplate = (templateId: string | null) =>
-    books.filter((b) => b.templateId === templateId);
+  const sorted = sortTemplatesByBookActivity(templates, books);
+  const recent = [...books].sort((a, b) => (getBookActivityTimestamp(b) ?? 0) - (getBookActivityTimestamp(a) ?? 0));
+  const hasLibrary = kind === 'guest' || kind === 'user';
+  const latest = hasLibrary ? recent[0] : undefined;
+  const source = latest && templates.find(item => item.templateId === latest.templateId);
 
-  const sortedTemplates = sortTemplatesByBookActivity(templates, books);
-
-  if (loading) {
-    return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-        {Array.from({ length: 8 }).map((_, i) => (
-          <Card key={i} className="animate-pulse">
-            <div className="aspect-[3/2] bg-muted rounded-t-lg" />
-            <div className="p-4 space-y-3">
-              <div className="h-5 bg-muted rounded w-3/4" />
-              <div className="h-3 bg-muted rounded w-full" />
-              <div className="h-3 bg-muted rounded w-2/3" />
-            </div>
-          </Card>
-        ))}
-      </div>
-    );
-  }
-
-  if (templates.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center py-20 text-center">
-        <div className="text-6xl mb-4">📚</div>
-        <h2 className="text-xl font-semibold text-foreground mb-2">Your library is empty</h2>
-        <p className="text-muted-foreground mb-6">
-          Create your first template to start writing stories.
-        </p>
-        <Link
-          href="/templates/new"
-          className="inline-flex items-center gap-2 bg-primary text-primary-foreground px-5 py-2.5 rounded-md font-medium hover:brightness-125 transition-all"
-        >
-          Create a Template
-        </Link>
-      </div>
-    );
-  }
-
-  return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-      {sortedTemplates.map((template) => {
-        const templateBooks = getBooksForTemplate(template.templateId);
-        return (
-          <Card key={template.templateId} hoverable className="group flex flex-col overflow-hidden">
-            {/* Image */}
-            <div className="aspect-3/2 relative bg-muted overflow-hidden rounded-t-lg">
-              {template.imageUrl ? (
-                <Image
-                  src={template.imageUrl}
-                  alt={template.name}
-                  fill
-                  className="object-cover"
-                  sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-muted-foreground">
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="48"
-                    height="48"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                    <path d="M8 7h8" />
-                    <path d="M8 11h6" />
-                  </svg>
-                </div>
-              )}
-              {template.templateId && (
-                <Link
-                  href={`/templates/${template.templateId}`}
-                  className="absolute right-3 top-3 rounded-md bg-background/90 px-3 py-1.5 text-xs font-medium text-foreground opacity-0 shadow-sm transition-opacity hover:bg-background group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  Edit template
-                </Link>
-              )}
-            </div>
-
-            {/* Content */}
-            <div className="p-4 flex flex-col flex-1">
-              <h3 className="font-semibold text-foreground text-lg leading-tight mb-1 truncate">
-                {template.name}
-              </h3>
-              <p className="text-sm text-muted-foreground line-clamp-2 mb-4 flex-1">
-                {template.storyBackground || 'No description'}
-              </p>
-
-              {/* Footer */}
-              <div className="flex items-center justify-between pt-3 border-t border-border">
-                <span className="text-xs text-muted-foreground flex items-center gap-1.5">
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-                    <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
-                  </svg>
-                  {templateBooks.length} {templateBooks.length === 1 ? 'book' : 'books'}
-                </span>
-                <button
-                  onClick={() => handleCreateBook(template.templateId!)}
-                  className="text-xs text-primary hover:text-primary-foreground hover:bg-primary px-2.5 py-1 rounded transition-colors font-medium"
-                  title="Start a new book from this template"
-                >
-                  + Start Book
-                </button>
+  return <>
+    {latest && source && <Link href={'/book/' + latest.bookId} className="resume">
+      <span className="mini-cover"><Cover name={source.name} url={source.imageUrl} /></span>
+      <span className="min-w-0"><span className="eyebrow">Continue writing</span>
+        <strong className="block truncate">{latest.name || source.name}</strong></span>
+      <Arrow />
+    </Link>}
+    {children}
+    {hasLibrary && <section className="shelf" aria-label="Your library">
+      <div className="shelf-heading"><h2>Your library</h2><Link href="/templates">Manage templates <Arrow /></Link></div>
+      {loading ? <div role="status" className="skeleton h-24 rounded-xl" aria-label="Loading library" /> :
+        failed ? <p role="alert">Couldn’t load your library. Refresh to try again.</p> :
+        !sorted.length ? <div className="empty-shelf">Start a story above or <Link href="/templates/new">create your first template</Link>.</div> :
+        sorted.map(template => {
+          const items = recent.filter(book => book.templateId === template.templateId);
+          return <article className="shelf-item" key={template.templateId}>
+            <span className="mini-cover"><Cover name={template.name} url={template.imageUrl} /></span>
+            <div className="min-w-0 flex-1">
+              <h3>{template.name}</h3>
+              <p className="text-sm text-muted-foreground">{items.length} {items.length === 1 ? 'book' : 'books'}</p>
+              <div className="book-links">{items.slice(0, 3).map(book =>
+                <Link href={'/book/' + book.bookId} key={book.bookId}>{book.name || 'Untitled'}</Link>)}
+                {items.length > 3 && <Link href="/templates">+{items.length - 3} more</Link>}
               </div>
             </div>
-
-            {/* Books list (if any) */}
-            {templateBooks.length > 0 && (
-              <div className="px-4 pb-4">
-                <ul className="space-y-1">
-                  {templateBooks.slice(0, 3).map((book) => (
-                    <li key={book.bookId}>
-                      <Link
-                        href={`/book/${book.bookId}`}
-                        className="text-xs text-muted-foreground hover:text-primary flex items-center gap-1.5 transition-colors"
-                      >
-                        <span className="w-1 h-1 rounded-full bg-primary/50 shrink-0" />
-                        <span className="truncate">{book.name ?? 'Untitled'}</span>
-                      </Link>
-                    </li>
-                  ))}
-                  {templateBooks.length > 3 && (
-                    <li className="text-xs text-muted-foreground italic pl-2.5">
-                      +{templateBooks.length - 3} more
-                    </li>
-                  )}
-                </ul>
-              </div>
-            )}
-          </Card>
-        );
-      })}
-    </div>
-  );
+            <div className="row-actions">
+              <Link href={'/templates/' + template.templateId}>Edit template</Link>
+              <button disabled={!!pending} onClick={() => handleCreateBook(template.templateId!)}>
+                {pending === template.templateId ? 'Starting…' : '+ Start Book'}
+              </button>
+            </div>
+          </article>;
+        })}
+    </section>}
+    {kind === 'user' && <ReleasedBookGrid />}
+  </>;
 }

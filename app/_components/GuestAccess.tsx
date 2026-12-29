@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { createContext, useCallback, useEffect, useState } from 'react';
 import { LlmModelSelect } from '@/components/LlmModelSelect';
 import { useAiModelCatalog } from '@/components/AiModelCatalogProvider';
 import { TtsSettingsSection } from '@/components/TtsSettingsSection';
@@ -15,7 +15,9 @@ import _constant from '@/utils/_constant';
 type Viewer = { kind: 'visitor' | 'guest' | 'user'; isAdmin: boolean; expiresAt?: string; remaining?: { text: number; audio: number } | null; personal?: Record<LLMService, boolean>; selectedLlm?: LlmConfig; textFunding?: string; audioFunding?: string };
 const emptyKeys = { together: '', openAi: '', refuseless: '' };
 
-export function GuestAccess() {
+export const ViewerContext = createContext<Viewer | null>(null);
+
+export function GuestAccess({ children }: { children?: React.ReactNode }) {
   const pathname = usePathname();
   const { status } = useSession();
   const { fetcher } = useFetcher();
@@ -59,11 +61,12 @@ export function GuestAccess() {
     setBusy(true);
     try { await fetcher(viewer?.kind === 'user' ? '/api/user/settings' : '/api/guest/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ apiKey: { [service]: null } }) }); await refresh(); window.dispatchEvent(new Event('aistory:settings')); await loadCatalog(service, undefined, true); setMessage(`${_constant.llmServices[service].label} key removed.`); } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not remove key.'); } finally { setBusy(false); }
   }
-  if (!viewer || viewer.isAdmin) return null;
+
   const textWarn = viewer?.textFunding === 'trial' && viewer.remaining && viewer.remaining.text <= 4;
   const audioWarn = viewer?.audioFunding === 'trial' && viewer.remaining && viewer.remaining.audio <= 2000;
-  return <>
-    {viewer && viewer.kind !== 'visitor' && <div className="mx-8 mt-4 rounded border border-border bg-card p-3 text-sm text-muted-foreground">
+  return <ViewerContext.Provider value={viewer}>
+    {viewer && !viewer.isAdmin && <>
+    {viewer.kind !== 'visitor' && <div className={`guest-info ${pathname.startsWith('/book/') ? 'mx-8' : 'ml-4 mr-18 sm:ml-8'} mt-4 rounded border border-border bg-card p-3 text-sm text-muted-foreground`}>
       {viewer.kind === 'guest' && <>Guest work expires {new Date(viewer.expiresAt!).toLocaleDateString()}. <SignInToKeepLink className="underline" />. </>}
       {viewer.remaining && <>Free trial: {viewer.remaining.text} text calls, {viewer.remaining.audio} audio characters left. </>}
       <button className="text-primary underline" onClick={() => setOpen(true)}>Use your own API key</button>
@@ -72,7 +75,7 @@ export function GuestAccess() {
       {textWarn && `You have ${viewer!.remaining!.text} free text generations left. `}{audioWarn && `You have ${viewer!.remaining!.audio} free audio characters left. `}
       <button className="text-primary underline" onClick={() => setOpen(true)}>Use your own API key</button><button className="ml-4" aria-label="Dismiss allowance reminder" onClick={() => { sessionStorage.setItem('aistory-reminder-dismissed', '1'); setDismissed(true); }}>Dismiss</button>
     </div>}
-    {open && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Use your own API key"><div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-lg bg-card p-6 text-foreground">
+    {open && <div className="key-guide fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Use your own API key"><div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-lg bg-card p-6 text-foreground">
       <div className="flex justify-between"><h2 className="text-xl font-semibold">Keep creating with your own API key</h2><button onClick={() => setOpen(false)} aria-label="Close API key guide">×</button></div>
       <p className="mt-3 text-sm">Add a provider API key to continue generating beyond AiStory’s free trial allowance. No AiStory sign-up is required. Usage is billed to your provider account, and provider limits still apply.</p>
       <p className="mt-2 text-sm">{viewer?.kind === 'user' ? 'Your books and templates are saved to your Google account.' : 'Your guest workspace still expires after seven days. Sign in with Google to keep your books and templates.'}</p>
@@ -87,9 +90,11 @@ export function GuestAccess() {
         modelKeys={emptyKeys}
         disabled={busy}
       /></div>
-      <div className="mt-4 flex gap-3"><button disabled={busy} className="rounded bg-primary px-3 py-2 text-primary-foreground" onClick={() => save(false)}>Save</button><button disabled={busy} className="rounded border border-border px-3 py-2" onClick={() => save(true)}>Save & test</button><button disabled={busy} className="rounded border border-border px-3 py-2" onClick={() => void loadModels()}>Load models</button></div>
+      <div className="mt-4 flex flex-wrap gap-3"><button disabled={busy} className="rounded bg-primary px-3 py-2 text-primary-foreground" onClick={() => save(false)}>Save</button><button disabled={busy} className="rounded border border-border px-3 py-2" onClick={() => save(true)}>Save & test</button><button disabled={busy} className="rounded border border-border px-3 py-2" onClick={() => void loadModels()}>Load models</button></div>
       {viewer.kind !== 'visitor' && <div className="mt-5"><TtsSettingsSection actorKind={viewer.kind} credentialsDirty={Boolean(keys.together.trim() || keys.openAi.trim())} /></div>}
       {message && <p role="status" className="mt-3 text-sm">{message}</p>}
     </div></div>}
-  </>;
+    </>}
+    {children}
+  </ViewerContext.Provider>;
 }

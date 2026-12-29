@@ -5,6 +5,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Template, Book } from '@/types';
 import { useFetcher } from '@/components/FetcherProvider';
+import { ConfirmPopover } from '@/components/ConfirmPopover';
+import Cover from '@/app/_components/Cover';
+import { Quill } from '@/app/_components/Brand';
 import { Button } from '@/components/Button';
 import { partitionTemplateItems } from '@/app/templates/_components/templateItems';
 
@@ -65,18 +68,14 @@ export default function TemplateList() {
   };
 
   const handleDelete = async (templateId: string) => {
-    if (!confirm('Are you sure you want to delete this template?')) {
-      return;
-    }
-
     try {
       await fetcher(`/api/templates/${templateId}`, {
         method: 'DELETE',
         errorMessage: 'Failed to delete template',
       });
-      // Refresh the list
       setRefreshKey((prev) => prev + 1);
     } catch {
+      return false;
     }
   };
   const handleCreateBook = async (templateId: string) => {
@@ -131,8 +130,9 @@ export default function TemplateList() {
     <li key={book.bookId} className="flex flex-wrap items-center justify-between gap-2">
       <div>
         <Link href={`/book/${book.bookId}`} className="text-primary hover:underline text-sm">
-          {`${book.bookId} - ${book.name ?? 'Untitled'}`}
+          {book.name || 'Untitled'}
         </Link>
+        <small className="ml-2 text-muted-foreground">{book.bookId}</small>
         {book.isActive === false && <span className="ml-2 text-xs text-muted-foreground">Inactive</span>}
         {hiddenByTemplate && book.isActive !== false && (
           <span className="ml-2 text-xs text-muted-foreground">Hidden while template is inactive</span>
@@ -145,75 +145,69 @@ export default function TemplateList() {
   const renderTemplate = (template: Template, inactive = false) => {
     const templateBooks = books.filter(book => book.templateId === template.templateId && (inactive || book.isActive !== false));
     return (
-      <React.Fragment key={template.templateId}>
-        <tr className="hover:bg-muted/50 transition-colors">
-          <td className="border-b border-border p-2 text-center">
-            <button onClick={() => toggleExpand(template.templateId!)}
-              aria-label={`Toggle books for ${template.name}`} aria-expanded={expandedTemplates.has(template.templateId!)}
-              className="p-1 hover:bg-muted rounded text-muted-foreground">
-              {expandedTemplates.has(template.templateId!) ? <span aria-hidden="true">&#9662;</span> : <span aria-hidden="true">&#9656;</span>}
-            </button>
-          </td>
-          <td className="border-b border-border p-2">{template.name}
-            {inactive && <span className="ml-2 text-xs text-muted-foreground">Inactive</span>}
-          </td>
-          <td className="border-b border-border p-2 font-mono text-sm">{template.templateId}</td>
-          <td className="border-b border-border p-2">
-            <div className="flex flex-wrap gap-2">
-              <Link href={`/templates/${template.templateId}`}><Button variant="outline" size="small">Edit</Button></Link>
-              {statusButton('templates', template.templateId!, template.isActive)}
-              <Button onClick={() => handleDelete(template.templateId!)} variant="ghost" size="small"
-                disabled={pending.has(`templates:${template.templateId}`)} className="text-red-500">Delete</Button>
-            </div>
-          </td>
-        </tr>
+      <article key={template.templateId} className="volume">
+        <div className="volume-main">
+          <button onClick={() => toggleExpand(template.templateId!)}
+            aria-label={`Toggle books for ${template.name}`} aria-expanded={expandedTemplates.has(template.templateId!)}
+            className="volume-toggle">
+            <span className="mini-cover"><Cover name={template.name} url={template.imageUrl} /></span>
+            <span className="min-w-0">
+              <span className="volume-title">{template.name}</span>
+              <span className="text-sm text-muted-foreground">
+                {inactive && 'Inactive · '}{templateBooks.length} {templateBooks.length === 1 ? 'book' : 'books'}
+                <span aria-hidden="true" className="ml-2 text-primary">{expandedTemplates.has(template.templateId!) ? '▴' : '▾'}</span>
+              </span>
+            </span>
+          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link className="edit-link" href={`/templates/${template.templateId}`}>Edit</Link>
+            {statusButton('templates', template.templateId!, template.isActive)}
+            <ConfirmPopover message="Are you sure you want to delete this template?" confirmLabel="Delete"
+              onConfirm={() => handleDelete(template.templateId!)}>
+              <Button variant="ghost" size="small" disabled={pending.has(`templates:${template.templateId}`)}
+                className="delete-template">Delete</Button>
+            </ConfirmPopover>
+          </div>
+        </div>
         {expandedTemplates.has(template.templateId!) && (
-          <tr><td colSpan={4} className="border-b border-border p-4 bg-muted/20">
-            <div className="pl-10">
-              <div className="flex justify-between items-center mb-2">
-                <h3 className="font-semibold text-sm text-muted-foreground">Books</h3>
-                <Button variant="outline" size="small" disabled={inactive || pending.has(`templates:${template.templateId}`)}
-                  onClick={() => handleCreateBook(template.templateId!)}>New Book</Button>
-              </div>
-              {booksLoading ? <p className="text-sm text-muted-foreground">Loading books...</p> : (
-                <ul className="space-y-2">
-                  {templateBooks.map(book => renderBook(book, inactive))}
-                  {templateBooks.length === 0 && <li className="text-sm text-muted-foreground italic">{inactive ? 'No books created yet.' : 'No active books.'}</li>}
-                </ul>
-              )}
+          <div className="volume-books">
+            <p className="mb-3 text-xs text-muted-foreground">Template ID {template.templateId}</p>
+            <div className="flex justify-between items-center mb-2">
+              <h3 className="font-semibold text-sm text-muted-foreground">Books</h3>
+              <Button variant="outline" size="small" disabled={inactive || pending.has(`templates:${template.templateId}`)}
+                onClick={() => handleCreateBook(template.templateId!)}>New Book</Button>
             </div>
-          </td></tr>
+            {booksLoading ? <p className="text-sm text-muted-foreground">Loading books...</p> : (
+              <ul className="space-y-2">
+                {templateBooks.map(book => renderBook(book, inactive))}
+                {templateBooks.length === 0 && <li className="text-sm text-muted-foreground italic">{inactive ? 'No books created yet.' : 'No active books.'}</li>}
+              </ul>
+            )}
+          </div>
         )}
-      </React.Fragment>
+      </article>
     );
   };
 
-  const renderTable = (items: Template[], inactive = false) => (
-    <table className="w-full border-collapse">
-      <thead><tr>
-        <th className="w-10 border-b border-border p-2"><span className="sr-only">Expand books</span></th>
-        {['Name', 'Template ID', 'Actions'].map(label => <th key={label} className="text-left border-b border-border p-2 text-muted-foreground">{label}</th>)}
-      </tr></thead>
-      <tbody>{items.map(template => renderTemplate(template, inactive))}</tbody>
-    </table>
-  );
-
-  if (templatesLoading) return <div>Loading templates...</div>;
+  if (templatesLoading) return <div role="status" className="skeleton h-32 rounded-xl" aria-label="Loading templates" />;
   const { activeTemplates, inactiveTemplates, inactiveBooks } = partitionTemplateItems(templates, books);
   return (
     <div>
-      <div className="flex justify-between items-center mb-4">
-        <h1 className="text-2xl font-bold text-secondary">Templates</h1>
-        <Link href="/templates/new"><Button variant="primary">Create New Template</Button></Link>
+      <div className="studio-heading">
+        <h1>Templates</h1>
+        <Link className="studio-create" href="/templates/new"><Quill />Create New Template</Link>
       </div>
       {statusError && <p role="alert" className="mb-4 text-red-500">{statusError}</p>}
-      {templates.length === 0 ? <p className="text-muted-foreground">No templates found. Create one to get started.</p> : renderTable(activeTemplates)}
+      {templates.length === 0 ? <div className="empty-shelf">
+        <h2>Start your collection</h2>
+        <p>Turn an idea into a template or <Link href="/">explore the public stories</Link>.</p>
+      </div> : activeTemplates.map(template => renderTemplate(template))}
       {(inactiveTemplates.length > 0 || inactiveBooks.length > 0) && (
         <section aria-label="Inactive" className="mt-10">
           <h2 className="text-xl font-semibold text-secondary mb-4">Inactive</h2>
-          {inactiveTemplates.length > 0 && renderTable(inactiveTemplates, true)}
+          {inactiveTemplates.map(template => renderTemplate(template, true))}
           {inactiveBooks.length > 0 && (
-            <div className="mt-4">
+            <div className="volume mt-4">
               <h3 className="font-semibold mb-2">Inactive books from active templates</h3>
               <ul className="space-y-3">{inactiveBooks.map(book => (
                 <li key={book.bookId}>
