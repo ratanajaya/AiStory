@@ -22,6 +22,8 @@ interface TemplateFormProps {
   templateId?: string; // If provided, we're in edit mode
 }
 
+type SaveSection = 'template' | 'prompts' | 'all';
+
 const emptyTemplate: TemplateSafeModel = {
   templateId: null,
   name: '',
@@ -37,7 +39,8 @@ const emptyTemplate: TemplateSafeModel = {
 export default function TemplateForm({ templateId }: TemplateFormProps) {
   const router = useRouter();
   const { showAlert } = useAlert();
-  const dirty = useRef(false);
+  const [templateDirty, setTemplateDirty] = useState(false);
+  const [promptsDirty, setPromptsDirty] = useState(false);
   const savedId = useRef(templateId);
   const { fetcher } = useFetcher();
   const isEditMode = Boolean(templateId);
@@ -57,7 +60,8 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
   }, [memoryText, formData.longTermMemory]);
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => { fetcher<{ isAdmin: boolean }>('/api/viewer', { silent: true }).then((viewer) => setIsAdmin(viewer.isAdmin)).catch(() => {}); }, [fetcher]);
-  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState<SaveSection | null>(null);
+  const [lastSaved, setLastSaved] = useState<SaveSection | null>(null);
   const [fetchLoading, setFetchLoading] = useState(isEditMode);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -77,7 +81,7 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
         errorMessage: 'Failed to upload image',
       });
 
-      dirty.current = true;
+      setTemplateDirty(true);
       setFormData((prev) => ({ ...prev, imageUrl: res.imageUrl }));
     } catch {
     } finally {
@@ -87,7 +91,7 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
   };
 
   const handleRemoveImage = () => {
-    dirty.current = true;
+    setTemplateDirty(true);
     setFormData((prev) => ({ ...prev, imageUrl: null }));
   };
 
@@ -121,58 +125,77 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
     }
   }, [isEditMode, templateId, fetcher]);
 
-  const saveTemplate = useCallback(async () => {
-    if (!memoryResult.ok) {
-      showAlert(memoryResult.message, { type: 'error' });
-      throw new Error(memoryResult.message);
+  const saveTemplate = useCallback(async (section: SaveSection) => {
+    const body: Partial<TemplateSafeModel> = {};
+    if (section !== 'template') body.promptBuilder = formData.promptBuilder;
+    if (section !== 'prompts') {
+      if (!memoryResult.ok) {
+        showAlert(memoryResult.message, { type: 'error' });
+        throw new Error(memoryResult.message);
+      }
+      body.name = formData.name;
+      body.storyBackground = formData.storyBackground;
+      body.writingStyle = formData.writingStyle;
+      body.starterOutline = formData.starterOutline;
+      body.longTermMemory = memoryResult.value;
+      body.imageUrl = formData.imageUrl;
+      if (isAdmin) body.isPublic = formData.isPublic === true;
     }
-    setLoading(true);
+    setSaving(section);
     try {
       const id = savedId.current;
       const saved = await fetcher<Template>(id ? `/api/templates/${id}` : '/api/templates', {
         method: id ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: formData.name, promptBuilder: formData.promptBuilder, storyBackground: formData.storyBackground, writingStyle: formData.writingStyle, starterOutline: formData.starterOutline, longTermMemory: memoryResult.value, imageUrl: formData.imageUrl, ...(isAdmin ? { isPublic: formData.isPublic === true } : {}) }),
-        errorMessage: 'Failed to save template',
+        body: JSON.stringify(body),
+        errorMessage: section === 'prompts' ? 'Failed to save Prompt Builder' : 'Failed to save template',
       });
       savedId.current = saved.templateId ?? undefined;
-      dirty.current = false;
-      return saved.templateId;
-    } finally { setLoading(false); }
+      if (section !== 'prompts') setTemplateDirty(false);
+      if (section !== 'template') setPromptsDirty(false);
+    } finally { setSaving(null); }
   }, [fetcher, formData, isAdmin, memoryResult, showAlert]);
 
   useEffect(() => {
     const beforeSignIn = (event: Event) => {
       const handoff = event as CustomEvent<BeforeSignInDetail>;
-      if (loading || uploading || fetchLoading) {
+      if (saving || uploading || fetchLoading) {
         handoff.preventDefault();
         showAlert('Wait for the current save or upload before signing in.', { type: 'info' });
         return;
       }
-      if (!dirty.current) return;
-      if (!formData.name.trim() || !formData.storyBackground.trim() || !formData.writingStyle.trim()) {
+      if (!templateDirty && !promptsDirty) return;
+      const section = !isEditMode || (templateDirty && promptsDirty) ? 'all' : templateDirty ? 'template' : 'prompts';
+      if (section !== 'prompts' && (!formData.name.trim() || !formData.storyBackground.trim() || !formData.writingStyle.trim())) {
         handoff.preventDefault();
         showAlert('Complete the name, background, and writing style so your template can be saved before sign-in.', { type: 'info' });
         return;
       }
-      if (!memoryResult.ok) {
+      if (section !== 'prompts' && !memoryResult.ok) {
         handoff.preventDefault();
         showAlert(memoryResult.message, { type: 'error' });
         return;
       }
-      handoff.detail.pending.push(saveTemplate().then(() => { handoff.detail.returnTo = '/templates'; }));
+      handoff.detail.pending.push(saveTemplate(section).then(() => { handoff.detail.returnTo = '/templates'; }));
     };
     window.addEventListener('aistory:before-signin', beforeSignIn);
     return () => window.removeEventListener('aistory:before-signin', beforeSignIn);
-  }, [loading, uploading, fetchLoading, formData, memoryResult, saveTemplate, showAlert]);
+  }, [saving, uploading, fetchLoading, templateDirty, promptsDirty, isEditMode, formData, memoryResult, saveTemplate, showAlert]);
 
-  const handleSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    try { await saveTemplate(); router.push('/templates'); } catch { /* Fetcher displays the error. */ }
+  const handleSave = async (section: SaveSection) => {
+    if (saving || uploading) return;
+    try {
+      await saveTemplate(section);
+      if ((section === 'template' && promptsDirty) || (section === 'prompts' && templateDirty)) {
+        setLastSaved(section);
+      } else {
+        router.push('/templates');
+      }
+    } catch { /* Fetcher displays the error. */ }
   };
 
   const handleInputChange = (field: string, value: string) => {
-    dirty.current = true;
+    setTemplateDirty(true);
     setFormData((prev) => ({
       ...prev,
       [field]: value,
@@ -180,7 +203,7 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
   };
 
   const handlePromptBuilderChange = (field: keyof PromptBuilderConfig, value: string) => {
-    dirty.current = true;
+    setPromptsDirty(true);
     setFormData((prev) => ({
       ...prev,
       promptBuilder: {
@@ -194,11 +217,32 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
     return <div>Loading template...</div>;
   }
 
+  if (isEditMode && !formData.templateId) {
+    return <p role="alert">Unable to load this template. Refresh the page to try again.</p>;
+  }
+
+  const templateActions = (
+    <div className="flex flex-wrap items-center gap-4">
+      <Button type="submit" disabled={uploading} variant="primary">
+        {saving === 'template' || saving === 'all' ? 'Saving...' : isEditMode ? 'Update Template' : 'Create Template'}
+      </Button>
+      <Button type="button" onClick={() => router.push('/templates')} variant="outline">
+        Cancel
+      </Button>
+      {lastSaved === 'template' && !templateDirty && promptsDirty && (
+        <p role="status" className="text-sm text-muted-foreground">Template updated. Prompt Builder still has unsaved changes.</p>
+      )}
+    </div>
+  );
+
   return (
-    <div>
+    <fieldset disabled={saving !== null} className="min-w-0">
       <h1 className="text-2xl font-bold mb-4 text-secondary">{isEditMode ? 'Edit Template' : 'Create New Template'}</h1>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        void handleSave(isEditMode ? 'template' : 'all');
+      }} className="space-y-4">
         {isEditMode && (
           <FormField label="Template ID:" labelClassName="text-muted-foreground">
             <Input
@@ -210,8 +254,9 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
           </FormField>
         )}
 
-        <FormField label="Name:">
+        <FormField label="Name:" htmlFor="template-name">
           <Input
+            id="template-name"
             type="text"
             value={formData.name}
             onChange={(e) => handleInputChange('name', e.target.value)}
@@ -219,13 +264,9 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
           />
         </FormField>
 
-        <PromptEditorSection
-          promptBuilder={formData.promptBuilder}
-          onPromptBuilderChange={handlePromptBuilderChange}
-        />
-
-        <FormField label="Story Background:">
+        <FormField label="Story Background:" htmlFor="template-background">
           <Textarea
+            id="template-background"
             value={formData.storyBackground}
             onChange={(e) => handleInputChange('storyBackground', e.target.value)}
             rows={6}
@@ -233,8 +274,9 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
           />
         </FormField>
 
-        <FormField label="Writing Style:">
+        <FormField label="Writing Style:" htmlFor="template-style">
           <Textarea
+            id="template-style"
             value={formData.writingStyle}
             onChange={(e) => handleInputChange('writingStyle', e.target.value)}
             rows={8}
@@ -246,7 +288,7 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
           <Textarea
             id="template-long-term-memory"
             value={memoryText}
-            onChange={(event) => { dirty.current = true; setMemoryText(event.target.value); }}
+            onChange={(event) => { setTemplateDirty(true); setMemoryText(event.target.value); }}
             aria-invalid={!memoryResult.ok}
             aria-describedby={memoryResult.ok ? 'template-memory-help' : 'template-long-term-memory-error'}
             rows={10}
@@ -270,8 +312,7 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
           <p className="text-sm text-muted-foreground">The first narration is generated and saved automatically.</p>
         </FormField>
 
-        {isAdmin && <FormField label="Public template:"><label className="flex items-center gap-2"><input type="checkbox" checked={formData.isPublic === true} onChange={(event) => { dirty.current = true; setFormData((previous) => ({ ...previous, isPublic: event.target.checked })); }} /> Make this template visible to everyone</label></FormField>}
-        <FormField label="Image:">
+        <FormField label="Image:" htmlFor="template-image">
           <div className="space-y-3">
             {formData.imageUrl && (
               <div className="relative inline-block">
@@ -294,6 +335,7 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
             )}
             <div>
               <input
+                id="template-image"
                 ref={fileInputRef}
                 type="file"
                 accept="image/jpeg,image/png,image/webp,image/gif"
@@ -306,15 +348,49 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
           </div>
         </FormField>
 
-        <div className="flex gap-4">
-          <Button type="submit" disabled={loading} variant="primary">
-            {loading ? 'Saving...' : isEditMode ? 'Update Template' : 'Create Template'}
-          </Button>
-          <Button type="button" onClick={() => router.push('/templates')} variant="outline">
-            Cancel
-          </Button>
-        </div>
+        {isAdmin && (
+          <FormField label="Public template:" htmlFor="template-public">
+            <label className="flex items-center gap-2">
+              <input
+                id="template-public"
+                type="checkbox"
+                checked={formData.isPublic === true}
+                onChange={(event) => {
+                  setTemplateDirty(true);
+                  setFormData((previous) => ({ ...previous, isPublic: event.target.checked }));
+                }}
+              />
+              Make this template visible to everyone
+            </label>
+          </FormField>
+        )}
+
+        {isEditMode && templateActions}
+        <details className="border-t border-border pt-4">
+          <summary className="cursor-pointer font-semibold text-secondary">
+            Prompt Builder
+            {isEditMode && promptsDirty && <span className="ml-2 text-sm font-normal text-muted-foreground">Unsaved changes</span>}
+          </summary>
+          <div className="mt-4">
+            <PromptEditorSection
+              promptBuilderLegend={null}
+              promptBuilder={formData.promptBuilder}
+              onPromptBuilderChange={handlePromptBuilderChange}
+            />
+            {isEditMode && (
+              <div className="flex flex-wrap items-center gap-4">
+                <Button type="button" disabled={uploading} onClick={() => handleSave('prompts')}>
+                  {saving === 'prompts' ? 'Saving...' : 'Update Prompt Builder'}
+                </Button>
+                {lastSaved === 'prompts' && !promptsDirty && templateDirty && (
+                  <p role="status" className="text-sm text-muted-foreground">Prompt Builder updated. Template details still have unsaved changes.</p>
+                )}
+              </div>
+            )}
+          </div>
+        </details>
+        {!isEditMode && templateActions}
       </form>
-    </div>
+    </fieldset>
   );
 }

@@ -6,7 +6,6 @@ const mocks = vi.hoisted(() => ({ fetcher: vi.fn(), push: vi.fn(), alert: vi.fn(
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock('@/components/FetcherProvider', () => ({ useFetcher: () => ({ fetcher: mocks.fetcher }) }));
 vi.mock('@/components/AlertBox', () => ({ useAlert: () => ({ showAlert: mocks.alert }) }));
-vi.mock('@/components/PromptEditorSection', () => ({ PromptEditorSection: () => null }));
 import TemplateForm from './TemplateForm';
 import { createEmptyLongTermMemoryState } from '@/lib/bookMemory';
 beforeEach(() => {
@@ -17,6 +16,77 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+
+it('creates a new template with its collapsed prompt overrides in a single request', async () => {
+  const user = userEvent.setup();
+  mocks.fetcher.mockResolvedValueOnce({ isAdmin: true });
+  render(<TemplateForm />);
+  await user.click(await screen.findByRole('checkbox', { name: /visible to everyone/ }));
+  fireEvent.change(screen.getByLabelText('Name:'), { target: { value: 'Sea voyage' } });
+  fireEvent.change(screen.getByLabelText('Story Background:'), { target: { value: 'At sea' } });
+  fireEvent.change(screen.getByLabelText('Writing Style:'), { target: { value: 'Concise' } });
+  const summary = screen.getByText('Prompt Builder');
+  await user.click(summary);
+  fireEvent.change(screen.getByLabelText('Narration request:'), { target: { value: '{TextboxInput}' } });
+  await user.click(summary);
+  await user.click(screen.getByRole('button', { name: 'Create Template' }));
+  const writes = mocks.fetcher.mock.calls.filter(([, options]) => options?.method);
+  expect(writes).toHaveLength(1);
+  expect(writes[0][1].method).toBe('POST');
+  expect(JSON.parse(writes[0][1].body)).toMatchObject({
+    name: 'Sea voyage', isPublic: true, promptBuilder: { narration2: '{TextboxInput}' },
+  });
+});
+
+it('saves prompts independently while required template fields and memory are invalid', async () => {
+  const user = userEvent.setup();
+  render(<TemplateForm templateId="t1" />);
+  const summary = await screen.findByText('Prompt Builder');
+  expect(summary.closest('details')?.open).toBe(false);
+  await user.clear(screen.getByLabelText('Story Background:'));
+  const memory = screen.getByLabelText('Long-term memory:');
+  fireEvent.change(memory, { target: { value: '{' } });
+  await user.click(summary);
+  fireEvent.change(screen.getByLabelText('Narration request:'), { target: { value: 'Tell {TextboxInput}' } });
+  await user.click(screen.getByRole('button', { name: 'Update Prompt Builder' }));
+  const updates = () => mocks.fetcher.mock.calls.filter(([, options]) => options?.method === 'PUT')
+    .map(([, options]) => JSON.parse(options.body));
+  expect(updates()).toEqual([{ promptBuilder: expect.objectContaining({ narration2: 'Tell {TextboxInput}' }) }]);
+  expect(mocks.push).not.toHaveBeenCalled();
+  expect(screen.getByRole('status').textContent).toContain('Template details still have unsaved changes');
+  expect((memory as HTMLTextAreaElement).value).toBe('{');
+
+  fireEvent.change(screen.getByLabelText('Story Background:'), { target: { value: 'A new setting' } });
+  await user.clear(memory);
+  await user.click(screen.getByRole('button', { name: 'Update Template' }));
+  expect(updates()[1]).toHaveProperty('storyBackground', 'A new setting');
+  expect(updates()[1]).not.toHaveProperty('promptBuilder');
+  expect(mocks.push).toHaveBeenCalledWith('/templates');
+});
+
+it('keeps collapsed prompt edits pending for sign-in after saving template details', async () => {
+  const user = userEvent.setup();
+  render(<TemplateForm templateId="t1" />);
+  const summary = await screen.findByText('Prompt Builder');
+  await user.click(summary);
+  fireEvent.change(screen.getByLabelText('Narration system prompt:'), { target: { value: 'Use past tense' } });
+  await user.click(summary);
+  fireEvent.change(screen.getByLabelText('Writing Style:'), { target: { value: 'Concise' } });
+  await user.click(screen.getByRole('button', { name: 'Update Template' }));
+  expect(mocks.push).not.toHaveBeenCalled();
+
+  const detail = { pending: [] as Promise<unknown>[], returnTo: '' };
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('aistory:before-signin', { cancelable: true, detail }));
+    await Promise.all(detail.pending);
+  });
+  const updates = mocks.fetcher.mock.calls.filter(([, options]) => options?.method === 'PUT')
+    .map(([, options]) => JSON.parse(options.body));
+  expect(updates[0]).toHaveProperty('writingStyle', 'Concise');
+  expect(updates[0]).not.toHaveProperty('promptBuilder');
+  expect(updates[1]).toEqual({ promptBuilder: expect.objectContaining({ narrationSystem: 'Use past tense' }) });
+});
+
 it('loads, edits, and persists a multiline starter outline', async () => {
   render(<TemplateForm templateId="t1" />);
   const field = await screen.findByRole('textbox', { name: 'Starter Outline' });
