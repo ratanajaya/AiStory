@@ -78,7 +78,7 @@ export default function BookAudioControl(props: {
   }
 
   return (
-    <div className="fixed bottom-6 right-6 z-20 h-96 w-80 rounded-2xl border border-border bg-card/95 shadow-lg backdrop-blur-sm">
+    <div className="book-audio-panel fixed bottom-6 right-6 z-20 h-96 w-80 rounded-2xl border border-border bg-card/95 shadow-lg backdrop-blur-sm">
       <div className="flex h-full flex-col p-3">
         <div className="flex items-center justify-between text-[11px] uppercase tracking-wide text-muted-foreground">
           <span>Book Audio</span>

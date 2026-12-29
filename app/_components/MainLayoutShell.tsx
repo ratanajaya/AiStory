@@ -18,7 +18,7 @@ export function MainLayoutShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <AiModelCatalogProvider>
+    <AiModelCatalogProvider preload={pathname !== '/' || uiState.sidebarOpen}>
       <HamburgerButton onClick={() => setSidebarOpen(true)} />
       <Sidebar
         isOpen={uiState.sidebarOpen}
@@ -29,8 +29,7 @@ export function MainLayoutShell({ children }: { children: React.ReactNode }) {
         }}
       />
       <AiApiLogDrawer isOpen={aiApiLogsOpen} onClose={() => setAiApiLogsOpen(false)} />
-      <GuestAccess />
-      {children}
+      <GuestAccess>{children}</GuestAccess>
     </AiModelCatalogProvider>
   );
 }

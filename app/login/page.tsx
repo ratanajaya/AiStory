@@ -2,6 +2,8 @@
 
 import { signIn } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
+import { Brand } from '@/app/_components/Brand';
+import Image from 'next/image';
 import { Suspense } from "react";
 
 function LoginContent() {
@@ -14,11 +16,12 @@ function LoginContent() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background">
-      <div className="max-w-md w-full space-y-8 p-8 bg-card rounded-xl shadow-lg border border-border">
+    <main className="entry"><div className="signin-card"><div className="relative"><Image src="/covers/lantern.webp" fill sizes="440px" priority alt="" className="object-cover object-top" /></div>
+      <div className="space-y-7 p-6 sm:p-10">
         <div className="text-center">
-          <h1 className="text-3xl font-bold text-foreground mb-2">AI Story</h1>
-          <p className="text-muted-foreground">Sign in to continue</p>
+          <Brand />
+          <h1>Keep your stories</h1>
+          <p className="text-muted-foreground">Sign in to save your library and continue writing across devices.</p>
         </div>
 
         {error && (
@@ -33,7 +36,7 @@ function LoginContent() {
 
         <button
           onClick={handleGoogleSignIn}
-          className="w-full flex items-center justify-center gap-3 px-4 py-3 border border-border rounded-lg text-foreground bg-muted hover:brightness-125 transition-all cursor-pointer"
+          className="w-full flex items-center justify-center gap-3 px-4 py-3 border border-border rounded-lg text-primary-foreground bg-primary hover:bg-highlight transition-all cursor-pointer"
         >
           <svg className="w-5 h-5" viewBox="0 0 24 24">
             <path
@@ -60,7 +63,7 @@ function LoginContent() {
           New Google accounts are created automatically
         </p>
       </div>
-    </div>
+    </div></main>
   );
 }
 

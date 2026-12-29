@@ -43,14 +43,14 @@ export default function ReleasedBookViewer({ releaseId }: { releaseId: string })
     if (audio.paused) { const token = epoch.current; void audio.play().catch(() => { if (epoch.current === token) fail(); }); }
     else audio.pause();
   }
-  return <main className="mx-auto max-w-3xl px-4 py-8">
+  return <main className="reader">
     <Link href="/" className="text-primary hover:underline">Back to Library</Link>
     {loading && <p role="status" className="mt-6">Loading released book...</p>}
     {error && <p role="alert" className="mt-6">{error}</p>}
     {book && <>
       <h1 className="text-3xl font-bold mt-6">{book.title}</h1>
       <p className="text-sm text-muted-foreground mt-2">Released {new Date(book.releasedAt).toLocaleString()}</p>
-      <div className="my-6 space-y-3 rounded-lg border border-border p-4">
+      <div className="studio-panel my-6 space-y-3">
         <div className="flex flex-wrap gap-2">
           <Button size="small" disabled={!book.segments.some(s => s.audio.length)} onClick={() => start()}>Play All</Button>
           <Button size="small" variant="outline" disabled={!current} onClick={toggle}>{playing ? 'Pause' : 'Resume'}</Button>
@@ -66,7 +66,7 @@ export default function ReleasedBookViewer({ releaseId }: { releaseId: string })
           {segment.audio.length > 0 ? <Button variant="outline" size="small" onClick={() => start(i)}>Play segment {i + 1}</Button> : <span className="text-xs text-muted-foreground">No audio</span>}
         </div>
         {segment.audio.length > 0 && segment.audio.length < segment.expectedAudioParts && <p className="text-xs text-muted-foreground mb-3">Incomplete audio: {segment.audio.length}/{segment.expectedAudioParts} parts available.</p>}
-        <div className="prose prose-invert max-w-none leading-relaxed whitespace-pre-wrap"><Markdown>{segment.content}</Markdown></div>
+        <div className="reader-prose whitespace-pre-wrap"><Markdown>{segment.content}</Markdown></div>
       </section>)}
     </>}
     <audio ref={audioRef} controls preload="none" aria-label="Released book audio" className={`w-full my-4 ${current ? '' : 'hidden'}`}

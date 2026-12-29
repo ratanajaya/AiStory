@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import type { BeforeSignInDetail } from '@/lib/guestSignInClient';
 import { useAlert } from '@/components/AlertBox';
 import { useRouter } from 'next/navigation';
-import Image from 'next/image';
+import Cover from '@/app/_components/Cover';
 import { PromptBuilderConfig, Template } from '@/types';
 import { useFetcher } from '@/components/FetcherProvider';
 import { Button } from '@/components/Button';
@@ -257,174 +257,170 @@ export default function TemplateForm({ templateId }: TemplateFormProps) {
 
   return (
     <fieldset disabled={saving !== null} className="min-w-0">
-      <h1 className="text-2xl font-bold mb-4 text-secondary">{isEditMode ? 'Edit Template' : 'Create New Template'}</h1>
+      <h1 className="mb-7">{isEditMode ? 'Edit Template' : 'Create New Template'}</h1>
 
-      {!isEditMode && (
-        <TemplateGenerator
-          current={{
-            name: formData.name,
-            storyBackground: formData.storyBackground,
-            writingStyle: formData.writingStyle,
-            longTermMemory: memoryText,
-            starterOutline: formData.starterOutline,
-          }}
-          ensureSession={ensureGenerationSession}
-          onApply={applyGeneratedTemplate}
-        />
-      )}
-
-      <form onSubmit={(event) => {
-        event.preventDefault();
-        void handleSave(isEditMode ? 'template' : 'all');
-      }} className="space-y-4">
-        {isEditMode && (
-          <FormField label="Template ID:" labelClassName="text-muted-foreground">
-            <Input
-              type="text"
-              value={formData.templateId || ''}
-              disabled
-              className="bg-muted text-muted-foreground"
+      <div className="studio-grid">
+        <div className="min-w-0">
+          {!isEditMode && (
+            <TemplateGenerator
+              current={{
+                name: formData.name,
+                storyBackground: formData.storyBackground,
+                writingStyle: formData.writingStyle,
+                longTermMemory: memoryText,
+                starterOutline: formData.starterOutline,
+              }}
+              ensureSession={ensureGenerationSession}
+              onApply={applyGeneratedTemplate}
             />
-          </FormField>
-        )}
+          )}
 
-        <FormField label="Name:" htmlFor="template-name">
-          <Input
-            id="template-name"
-            type="text"
-            value={formData.name}
-            onChange={(e) => handleInputChange('name', e.target.value)}
-            required
-          />
-        </FormField>
-
-        <FormField label="Story Background:" htmlFor="template-background">
-          <Textarea
-            id="template-background"
-            value={formData.storyBackground}
-            onChange={(e) => handleInputChange('storyBackground', e.target.value)}
-            rows={6}
-            required
-          />
-        </FormField>
-
-        <FormField label="Writing Style:" htmlFor="template-style">
-          <Textarea
-            id="template-style"
-            value={formData.writingStyle}
-            onChange={(e) => handleInputChange('writingStyle', e.target.value)}
-            rows={8}
-            required
-          />
-        </FormField>
-
-        <FormField label="Long-term memory:" htmlFor="template-long-term-memory" error={memoryResult.ok ? undefined : memoryResult.message}>
-          <Textarea
-            id="template-long-term-memory"
-            value={memoryText}
-            onChange={(event) => { setTemplateDirty(true); setMemoryText(event.target.value); }}
-            aria-invalid={!memoryResult.ok}
-            aria-describedby={memoryResult.ok ? 'template-memory-help' : 'template-long-term-memory-error'}
-            rows={10}
-            className="font-mono"
-            placeholder={'{ "schemaVersion": 1, "entries": {} }'}
-          />
-          <p id="template-memory-help" className="text-sm text-muted-foreground">
-            Optional memory JSON, using the same format as the book memory editor. Leave blank for no memory.
-            New books start with a copy; changing this does not update existing books.
-          </p>
-        </FormField>
-
-        <FormField label="Starter Outline:">
-          <Textarea
-            aria-label="Starter Outline"
-            value={_util.toInputString(formData.starterOutline)}
-            onChange={(e) => handleInputChange('starterOutline', e.target.value)}
-            rows={6}
-            placeholder="Optional outline submitted automatically when starting a new book"
-          />
-          <p className="text-sm text-muted-foreground">The first narration is generated and saved automatically.</p>
-        </FormField>
-
-        <FormField label="Image:" htmlFor="template-image">
-          <div className="space-y-3">
-            {formData.imageUrl && (
-              <div className="relative inline-block">
-                <Image
-                  src={formData.imageUrl}
-                  alt="Template"
-                  width={320}
-                  height={192}
-                  className="max-w-xs max-h-48 rounded border border-border object-cover"
-                  unoptimized
-                />
-                <button
-                  type="button"
-                  onClick={handleRemoveImage}
-                  className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full w-6 h-6 flex items-center justify-center text-sm hover:opacity-80"
-                >
-                  ×
-                </button>
-              </div>
-            )}
-            <div>
-              <input
-                id="template-image"
-                ref={fileInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
-                onChange={handleImageUpload}
-                disabled={uploading}
-                className="text-sm text-foreground file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-sm file:font-medium file:bg-primary file:text-primary-foreground hover:file:opacity-80 file:cursor-pointer"
-              />
-              {uploading && <span className="text-sm text-muted-foreground ml-2">Uploading...</span>}
-            </div>
-          </div>
-        </FormField>
-
-        {isAdmin && (
-          <FormField label="Public template:" htmlFor="template-public">
-            <label className="flex items-center gap-2">
-              <input
-                id="template-public"
-                type="checkbox"
-                checked={formData.isPublic === true}
-                onChange={(event) => {
-                  setTemplateDirty(true);
-                  setFormData((previous) => ({ ...previous, isPublic: event.target.checked }));
-                }}
-              />
-              Make this template visible to everyone
-            </label>
-          </FormField>
-        )}
-
-        {isEditMode && templateActions}
-        <details className="border-t border-border pt-4">
-          <summary className="cursor-pointer font-semibold text-secondary">
-            Prompt Builder
-            {isEditMode && promptsDirty && <span className="ml-2 text-sm font-normal text-muted-foreground">Unsaved changes</span>}
-          </summary>
-          <div className="mt-4">
-            <PromptEditorSection
-              promptBuilderLegend={null}
-              promptBuilder={formData.promptBuilder}
-              onPromptBuilderChange={handlePromptBuilderChange}
-            />
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            void handleSave(isEditMode ? 'template' : 'all');
+          }} className="studio-panel space-y-5">
+            <h2>Story details</h2>
             {isEditMode && (
-              <div className="flex flex-wrap items-center gap-4">
-                <Button type="button" disabled={uploading} onClick={() => handleSave('prompts')}>
-                  {saving === 'prompts' ? 'Saving...' : 'Update Prompt Builder'}
-                </Button>
-                {lastSaved === 'prompts' && !promptsDirty && templateDirty && (
-                  <p role="status" className="text-sm text-muted-foreground">Prompt Builder updated. Template details still have unsaved changes.</p>
+              <FormField label="Template ID:" labelClassName="text-muted-foreground">
+                <Input
+                  type="text"
+                  value={formData.templateId || ''}
+                  disabled
+                  className="bg-muted text-muted-foreground"
+                />
+              </FormField>
+            )}
+
+            <FormField label="Name:" htmlFor="template-name">
+              <Input
+                id="template-name"
+                type="text"
+                value={formData.name}
+                onChange={(e) => handleInputChange('name', e.target.value)}
+                required
+              />
+            </FormField>
+
+            <FormField label="Story Background:" htmlFor="template-background">
+              <Textarea
+                id="template-background"
+                value={formData.storyBackground}
+                onChange={(e) => handleInputChange('storyBackground', e.target.value)}
+                rows={6}
+                required
+              />
+            </FormField>
+
+            <FormField label="Writing Style:" htmlFor="template-style">
+              <Textarea
+                id="template-style"
+                value={formData.writingStyle}
+                onChange={(e) => handleInputChange('writingStyle', e.target.value)}
+                rows={8}
+                required
+              />
+            </FormField>
+
+            <h2>Opening scene</h2>
+            <FormField label="Starter Outline:">
+              <Textarea
+                aria-label="Starter Outline"
+                value={_util.toInputString(formData.starterOutline)}
+                onChange={(e) => handleInputChange('starterOutline', e.target.value)}
+                rows={6}
+                placeholder="Optional outline submitted automatically when starting a new book"
+              />
+              <p className="text-sm text-muted-foreground">The first narration is generated and saved automatically.</p>
+            </FormField>
+
+            <details className="advanced" open={memoryText.length > 0 || undefined}>
+              <summary>Long-term memory</summary>
+              <FormField label="Long-term memory:" htmlFor="template-long-term-memory" error={memoryResult.ok ? undefined : memoryResult.message}>
+                <Textarea
+                  id="template-long-term-memory"
+                  value={memoryText}
+                  onChange={(event) => { setTemplateDirty(true); setMemoryText(event.target.value); }}
+                  aria-invalid={!memoryResult.ok}
+                  aria-describedby={memoryResult.ok ? 'template-memory-help' : 'template-long-term-memory-error'}
+                  rows={10}
+                  className="font-mono"
+                  placeholder={'{ "schemaVersion": 1, "entries": {} }'}
+                />
+                <p id="template-memory-help" className="text-sm text-muted-foreground">
+                  Optional memory JSON, using the same format as the book memory editor. Leave blank for no memory.
+                  Changes apply only to new books.
+                </p>
+              </FormField>
+            </details>
+            {isAdmin && (
+              <FormField label="Public template:" htmlFor="template-public">
+                <label className="flex items-center gap-2">
+                  <input
+                    id="template-public"
+                    type="checkbox"
+                    checked={formData.isPublic === true}
+                    onChange={(event) => {
+                      setTemplateDirty(true);
+                      setFormData((previous) => ({ ...previous, isPublic: event.target.checked }));
+                    }}
+                  />
+                  Make this template visible to everyone
+                </label>
+              </FormField>
+            )}
+
+            {isEditMode && templateActions}
+            <details className="advanced">
+              <summary className="cursor-pointer font-semibold text-secondary">
+                Prompt Builder
+                {isEditMode && promptsDirty && <span className="ml-2 text-sm font-normal text-muted-foreground">Unsaved changes</span>}
+              </summary>
+              <div className="mt-4">
+                <PromptEditorSection
+                  promptBuilderLegend={null}
+                  promptBuilder={formData.promptBuilder}
+                  onPromptBuilderChange={handlePromptBuilderChange}
+                />
+                {isEditMode && (
+                  <div className="flex flex-wrap items-center gap-4">
+                    <Button type="button" disabled={uploading} onClick={() => handleSave('prompts')}>
+                      {saving === 'prompts' ? 'Saving...' : 'Update Prompt Builder'}
+                    </Button>
+                    {lastSaved === 'prompts' && !promptsDirty && templateDirty && (
+                      <p role="status" className="text-sm text-muted-foreground">Prompt Builder updated. Template details still have unsaved changes.</p>
+                    )}
+                  </div>
                 )}
               </div>
-            )}
-          </div>
-        </details>
-        {!isEditMode && templateActions}
-      </form>
+            </details>
+            {!isEditMode && templateActions}
+          </form>
+        </div>
+        <aside className="studio-panel cover-panel">
+          <FormField label="Cover image" htmlFor="template-image">
+            <div className="space-y-3">
+              <div className="live-cover">
+                <Cover name={formData.name} url={formData.imageUrl} sizes="(max-width: 759px) 250px, 300px" />
+                <strong><span>{formData.name.trim() || 'Your story'}</span></strong>
+              </div>
+              <div>
+                <input
+                  id="template-image"
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  onChange={handleImageUpload}
+                  disabled={uploading}
+                  className="w-full text-sm text-muted-foreground file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-sm file:font-medium file:bg-primary file:text-primary-foreground hover:file:opacity-80 file:cursor-pointer"
+                />
+                {uploading && <span className="text-sm text-muted-foreground ml-2">Uploading...</span>}
+              </div>
+              {formData.imageUrl && <button type="button" onClick={handleRemoveImage}
+                className="text-sm text-destructive hover:underline">Remove image</button>}
+            </div>
+          </FormField>
+        </aside>
+      </div>
     </fieldset>
   );
 }

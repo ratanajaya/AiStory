@@ -1,0 +1,45 @@
+@media (min-width:760px) and (max-width:1120px) {
+  .collection { width: 94%; }
+  .jacket-copy { padding: 60px 17px 20px; }
+  .hook { min-height: 4.5em; }
+  .jacket::before { background: linear-gradient(transparent 25%,#080b13df 59%,#080b13fa); }
+}
+@media (max-width:759px) {
+  .masthead { padding: 0 72px 0 18px; height: 74px; }
+  .masthead nav { font-size: 13px; gap: 12px; }
+  .masthead nav svg { display: none; }
+  .wordmark { gap: 6px; font-size: 24px; }
+  .wordmark img { width: 32px; }
+  .signin { padding: 7px 12px; }
+  .collection { width: min(91%, 490px); }
+  .showcase { grid-template-columns: minmax(0,1fr); gap: 24px; }
+  .invitation { padding: 38px 0 30px; }
+  .invitation h1 { font-size: clamp(36px, 10.2vw, 54px); }
+  .invitation em, .invitation p span { display: block; }
+  .invitation p { font-size: 14px; }
+  .jacket { min-height: clamp(425px,116vw,560px); }
+  .jacket-title { font-size: clamp(29px,7.75vw,36px); }
+  .jacket-copy { padding: 68px 22px 24px; }
+  .create-invite { flex-direction: column; gap: 4px; }
+  .create-invite::before, .create-invite::after { display: none; }
+  .preview-layout { grid-template-columns: 1fr; grid-template-rows: min(25dvh,230px) auto; }
+  .preview-art img { object-position: 50% 29%; }
+  .preview-body { padding: 22px 20px 18px; max-height: calc(91dvh - min(25dvh,230px)); }
+  .reading h2 { font-size: 31px; margin: 10px 0; }
+  .passage { font-size: 17px; line-height: 1.37; }
+  .preview-actions { gap: 6px; margin-top: 14px; padding-top: 14px; }
+}
+@media (max-width:530px) {
+  .masthead nav a:first-child { font-size: 0; gap: 0; }
+  .masthead nav a:first-child svg { display: block; width: 23px; height: 23px; }
+  .masthead nav { gap: 18px; }
+}
+@media (max-width:359px) {
+  .masthead { padding-left: 10px; }
+  .masthead nav { gap: 10px; }
+  .preview-body { padding-inline: 12px; }
+  .preview-actions button:last-child { padding-inline: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; scroll-behavior: auto !important; }
+}

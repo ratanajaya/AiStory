@@ -22,6 +22,7 @@
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
+    "@fontsource-variable/newsreader": "^6.0.2",
     "@google-cloud/storage": "^7.19.0",
     "@lezer/common": "^1.5.7",
     "@types/shortid": "^2.2.0",

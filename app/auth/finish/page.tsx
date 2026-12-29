@@ -26,7 +26,7 @@ function FinishClaim() {
     }).catch((reason) => { if (!cancelled) setError(reason instanceof Error ? reason.message : 'Claim failed'); });
     return () => { cancelled = true; };
   }, [router, search]);
-  return <div className="mx-auto max-w-lg p-8">{notice ? <><p>Your work is saved. Your existing account keys for {notice.providers} take precedence over the guest keys.</p><button className="mt-4 text-primary underline" onClick={() => router.replace(notice.destination)}>Continue</button></> : error ? <><p>{error}</p><button className="mt-4 text-primary underline" onClick={() => location.reload()}>Retry</button></> : <p>Saving your guest work to your account...</p>}</div>;
+  return <div className="studio-panel mx-auto mt-20 max-w-lg text-center">{notice ? <><p>Your work is saved. Your existing account keys for {notice.providers} take precedence over the guest keys.</p><button className="mt-4 text-primary underline" onClick={() => router.replace(notice.destination)}>Continue</button></> : error ? <><p>{error}</p><button className="mt-4 text-primary underline" onClick={() => location.reload()}>Retry</button></> : <p>Saving your guest work to your account...</p>}</div>;
 }
 
 export default function FinishPage() { return <Suspense fallback={<p className="p-8">Finishing sign-in...</p>}><FinishClaim /></Suspense>; }

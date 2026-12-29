@@ -679,38 +679,40 @@ function BookPageContent({ bookId }: { bookId: string }) {
         <div className='flex-1 min-h-0 pt-1'>
           <div className='h-full px-0 py-2 sm:p-3'>
             <div className='flex h-full w-full flex-col'>
-              <BookNameEditor
-                disabled={starter.pending || releaseBusy}
-                bookId={bookId}
-                bookName={bookUiModel.name}
-                onNameUpdate={(newName) => {
-                  setBookUiModel(prev => ({
-                    ...prev,
-                    name: newName,
-                  }));
-                }}
-                onStatusChange={setSbp}
-              />
-              <div className="mb-2 flex flex-wrap justify-end gap-2">
-                <ReleaseBookButton bookId={bookId} onBusyChange={setReleaseBusy}
-                  disabled={loading || starter.pending || sbp.loading || candidateSaving || segmentCandidate !== null || enhancer.visible || summarizer.visible || chapterWrapper.visible || memoryVisible || arcActive} />
-                <BookChat book={bookUiModel} template={template} />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="small"
-                  onClick={() => setMemoryVisible(true)}
-                  disabled={disableStoryAction}
-                >
-                  Memory ({Object.keys(bookUiModel.longTermMemory.content.entries).length} entries,{' '}
-                  {(() => {
-                    const assistant = bookUiModel.storySegments.filter((segment) => segment.role === 'assistant');
-                    const checkpointIndex = bookUiModel.longTermMemory.checkpoint.throughSegmentId
-                      ? assistant.findIndex((segment) => segment.id === bookUiModel.longTermMemory.checkpoint.throughSegmentId)
-                      : -1;
-                    return Math.max(0, assistant.length - checkpointIndex - 1);
-                  })()} new)
-                </Button>
+              <div className="mb-2 flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2 sm:max-[68rem]:pr-10">
+                <BookNameEditor
+                  disabled={starter.pending || releaseBusy}
+                  bookId={bookId}
+                  bookName={bookUiModel.name}
+                  onNameUpdate={(newName) => {
+                    setBookUiModel(prev => ({
+                      ...prev,
+                      name: newName,
+                    }));
+                  }}
+                  onStatusChange={setSbp}
+                />
+                <div className="flex flex-wrap justify-end gap-2">
+                  <ReleaseBookButton bookId={bookId} onBusyChange={setReleaseBusy}
+                    disabled={loading || starter.pending || sbp.loading || candidateSaving || segmentCandidate !== null || enhancer.visible || summarizer.visible || chapterWrapper.visible || memoryVisible || arcActive} />
+                  <BookChat book={bookUiModel} template={template} />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="small"
+                    onClick={() => setMemoryVisible(true)}
+                    disabled={disableStoryAction}
+                  >
+                    Memory ({Object.keys(bookUiModel.longTermMemory.content.entries).length} entries,{' '}
+                    {(() => {
+                      const assistant = bookUiModel.storySegments.filter((segment) => segment.role === 'assistant');
+                      const checkpointIndex = bookUiModel.longTermMemory.checkpoint.throughSegmentId
+                        ? assistant.findIndex((segment) => segment.id === bookUiModel.longTermMemory.checkpoint.throughSegmentId)
+                        : -1;
+                      return Math.max(0, assistant.length - checkpointIndex - 1);
+                    })()} new)
+                  </Button>
+                </div>
               </div>
               <PanelGroup 
                 direction="vertical"

@@ -54,7 +54,7 @@ it('selects a provider and model together in the API key guide and saves both', 
   expect(screen.queryByRole('combobox', { name: 'Text provider' })).toBeNull();
   const select = screen.getByRole('combobox', { name: 'Model' });
   fireEvent.change(select, { target: { value: JSON.stringify(['refuseless', 'test-model']) } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await screen.findByText('Settings saved.');
   expect(fetcher).toHaveBeenCalledWith('/api/guest/settings', expect.objectContaining({
     body: JSON.stringify({ apiKey: {}, selectedLlm: { service: 'refuseless', model: 'test-model' } }),
