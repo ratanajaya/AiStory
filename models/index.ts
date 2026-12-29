@@ -47,7 +47,7 @@ const LongTermMemorySchema = new Schema<LongTermMemoryState>({
     fingerprint: { type: String, default: null },
   },
   updatedAt: { type: String, default: null },
-}, { _id: false });
+}, { _id: false, minimize: false }); // Preserve empty entries and attributes objects.
 
 const TemplateSchema = new Schema<Template>({
   templateId: { type: String, required: true, unique: true },

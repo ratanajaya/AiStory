@@ -9,10 +9,12 @@ import type {
 } from '@/types';
 import Modal from '@/components/Modal';
 import { Button } from '@/components/Button';
+import { Checkbox } from '@/components/Checkbox';
 import { Textarea } from '@/components/Textarea';
 import { useFetcher } from '@/components/FetcherProvider';
 import {
   applyMemoryPatch,
+  diffLongTermMemory,
   getMemoryValueAtPath,
   parseMemoryPatchOperations,
   validateLongTermMemoryContent,
@@ -42,22 +44,29 @@ const formatRequestFailure = (error: unknown, context: string) => {
 };
 
 export default function LongTermMemoryModal(props: LongTermMemoryModalProps) {
+  return props.open ? <MemoryEditor key={props.bookId} {...props} /> : null;
+}
+
+function MemoryEditor(props: LongTermMemoryModalProps) {
   const { fetcher } = useFetcher();
   const [view, setView] = useState<'editor' | 'review'>('editor');
   const [memoryText, setMemoryText] = useState(pretty(props.memory.content));
   const [proposal, setProposal] = useState<LongTermMemoryProposal | null>(null);
   const [patchText, setPatchText] = useState('[]');
-  const [busy, setBusy] = useState(false);
+  const [promptOpen, setPromptOpen] = useState(false);
+  const [prompt, setPrompt] = useState('');
+  const [includeStoryContext, setIncludeStoryContext] = useState(false);
+  const [pending, setPending] = useState<MemoryProposalMode | 'save' | null>(null);
+  const busy = pending !== null;
   const [notice, setNotice] = useState<Notice | null>(null);
 
   useEffect(() => {
-    if (!props.open) return;
     setView('editor');
     setMemoryText(pretty(props.memory.content));
     setProposal(null);
     setPatchText('[]');
     setNotice(null);
-  }, [props.open, props.memory]);
+  }, [props.memory]);
 
   const parsedEditor = useMemo(() => {
     try {
@@ -67,6 +76,9 @@ export default function LongTermMemoryModal(props: LongTermMemoryModalProps) {
       return { ok: false as const, message: error instanceof Error ? error.message : 'Memory JSON is invalid.' };
     }
   }, [memoryText]);
+
+  const hasUnsavedChanges = !parsedEditor.ok || diffLongTermMemory(props.memory.content, parsedEditor.value).length > 0;
+  const reviewingPrompt = proposal?.source.mode === 'prompt';
 
   const parsedReview = useMemo(() => {
     if (!proposal) return { ok: false as const, message: 'No proposal is loaded.' };
@@ -84,20 +96,24 @@ export default function LongTermMemoryModal(props: LongTermMemoryModalProps) {
 
   const semanticChanges = useMemo(() => {
     if (!parsedReview.ok) return [];
-    return parsedReview.operations.map((operation, index) => ({
+    const changes = reviewingPrompt
+      ? diffLongTermMemory(props.memory.content, parsedReview.content)
+      : parsedReview.operations;
+    return changes.map((operation, index) => ({
       index,
       operation,
       before: getMemoryValueAtPath(props.memory.content, operation.path),
       after: getMemoryValueAtPath(parsedReview.content, operation.path),
     }));
-  }, [parsedReview, props.memory.content]);
+  }, [parsedReview, props.memory.content, reviewingPrompt]);
+  const emptyEdit = reviewingPrompt && semanticChanges.length === 0;
 
   const saveManualMemory = async () => {
     if (!parsedEditor.ok) {
       setNotice({ type: 'error', text: parsedEditor.message });
       return;
     }
-    setBusy(true);
+    setPending('save');
     setNotice(null);
     try {
       const memory = await fetcher<LongTermMemoryState>(`/api/books/${props.bookId}/memory`, {
@@ -121,18 +137,22 @@ export default function LongTermMemoryModal(props: LongTermMemoryModalProps) {
         ),
       });
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
 
   const generateProposal = async (mode: MemoryProposalMode) => {
-    setBusy(true);
+    setPending(mode);
     setNotice(null);
     try {
       const nextProposal = await fetcher<LongTermMemoryProposal>(`/api/books/${props.bookId}/memory/proposal`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode, baseRevision: props.memory.revision }),
+        body: JSON.stringify({
+          mode,
+          baseRevision: props.memory.revision,
+          ...(mode === 'prompt' && { prompt: prompt.trim(), includeStoryContext }),
+        }),
         silent: true,
       });
       setProposal(nextProposal);
@@ -144,19 +164,21 @@ export default function LongTermMemoryModal(props: LongTermMemoryModalProps) {
         type: 'error',
         text: formatRequestFailure(
           error,
-          status === 409
+          status === 409 && mode === 'prompt'
+            ? 'Memory changed elsewhere. Reload the book before generating a new proposal.'
+            : status === 409
             ? 'The checkpoint is stale or there is no new accepted narration. Use Full rescan when earlier prose changed.'
             : 'The proposal could not be generated.',
         ),
       });
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
 
   const acceptProposal = async () => {
-    if (!proposal || !parsedReview.ok) return;
-    setBusy(true);
+    if (!proposal || !parsedReview.ok || emptyEdit) return;
+    setPending('save');
     setNotice(null);
     try {
       const memory = await fetcher<LongTermMemoryState>(`/api/books/${props.bookId}/memory`, {
@@ -173,6 +195,11 @@ export default function LongTermMemoryModal(props: LongTermMemoryModalProps) {
       setMemoryText(pretty(memory.content));
       setProposal(null);
       setView('editor');
+      if (reviewingPrompt) {
+        setPrompt('');
+        setIncludeStoryContext(false);
+        setPromptOpen(false);
+      }
       setNotice({ type: 'success', text: 'Memory proposal accepted.' });
     } catch (error) {
       const status = (error as { statusCode?: number }).statusCode;
@@ -181,12 +208,12 @@ export default function LongTermMemoryModal(props: LongTermMemoryModalProps) {
         text: formatRequestFailure(
           error,
           status === 409
-            ? 'This proposal is stale because the memory or source narration changed. Keep a copy of your patch and generate it again.'
+            ? 'Memory or story context changed. Keep a copy of your patch and generate the proposal again.'
             : 'The proposal was not accepted.',
         ),
       });
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
 
@@ -217,6 +244,52 @@ export default function LongTermMemoryModal(props: LongTermMemoryModalProps) {
 
       {view === 'editor' ? (
         <div className="space-y-3">
+          <div className="rounded-md border border-border bg-muted/30">
+            <button
+              type="button"
+              className="flex w-full cursor-pointer items-center justify-between px-3 py-2 text-sm font-semibold"
+              aria-expanded={promptOpen}
+              onClick={() => setPromptOpen(!promptOpen)}
+            >
+              Edit with AI
+              <span aria-hidden="true">{promptOpen ? '−' : '+'}</span>
+            </button>
+            {promptOpen && (
+              <div className="space-y-2 px-3 pb-3">
+                <Textarea
+                  aria-label="Memory edit prompt"
+                  placeholder="Describe the change or paste an excerpt. For example, remove clothing from all characters, or add Josh, a retired blacksmith with one eye."
+                  rows={3}
+                  value={prompt}
+                  onChange={(event) => setPrompt(event.target.value)}
+                  disabled={busy}
+                />
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <Checkbox checked={includeStoryContext} disabled={busy} onChange={(event) => setIncludeStoryContext(event.target.checked)}>
+                      Include story context
+                    </Checkbox>
+                    <p className="text-xs text-muted-foreground">
+                      Adds the background, summaries and recent prose used for narration.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    disabled={busy || !prompt.trim() || hasUnsavedChanges}
+                    onClick={() => void generateProposal('prompt')}
+                  >
+                    {pending === 'prompt' ? 'Generating…' : 'Generate proposal'}
+                  </Button>
+                </div>
+                {hasUnsavedChanges && (
+                  <p className="text-sm text-destructive">Save or undo your JSON edits before generating a proposal.</p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  You can review changes before saving. Later updates and full rescans may overwrite custom edits.
+                </p>
+              </div>
+            )}
+          </div>
           <p className="text-sm text-muted-foreground">
             Edit the schema-versioned memory JSON directly. Saving manual edits does not advance the narration checkpoint.
           </p>
@@ -244,10 +317,10 @@ export default function LongTermMemoryModal(props: LongTermMemoryModalProps) {
               Save memory
             </Button>
             <Button type="button" disabled={busy} onClick={() => void generateProposal('incremental')}>
-              {busy ? 'Working...' : 'Update from new content'}
+              {pending === 'incremental' ? 'Working...' : 'Update from new content'}
             </Button>
             <Button type="button" variant="danger" disabled={busy} onClick={() => void generateProposal('full')}>
-              Full rescan
+              {pending === 'full' ? 'Working...' : 'Full rescan'}
             </Button>
           </div>
         </div>
@@ -255,9 +328,14 @@ export default function LongTermMemoryModal(props: LongTermMemoryModalProps) {
         <div className="space-y-4">
           <div>
             <h3 className="mb-2 text-sm font-semibold">Proposed changes</h3>
+            {reviewingPrompt && (
+              <p className="mb-2 max-h-24 overflow-y-auto whitespace-pre-wrap break-words text-sm text-muted-foreground">{prompt}</p>
+            )}
             {semanticChanges.length === 0 && parsedReview.ok ? (
               <p className="rounded-md border border-border bg-muted/40 p-3 text-sm">
-                No memory values changed. Accepting will still advance the processed narration checkpoint.
+                {reviewingPrompt
+                  ? 'No memory values changed. Edit the patch or go back and refine your prompt.'
+                  : 'No memory values changed. Accepting will still advance the processed narration checkpoint.'}
               </p>
             ) : (
               <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
@@ -296,7 +374,7 @@ export default function LongTermMemoryModal(props: LongTermMemoryModalProps) {
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="primary" disabled={busy || !parsedReview.ok} onClick={() => void acceptProposal()}>
+            <Button type="button" variant="primary" disabled={busy || !parsedReview.ok || emptyEdit} onClick={() => void acceptProposal()}>
               {busy ? 'Accepting...' : 'Accept proposal'}
             </Button>
             <Button

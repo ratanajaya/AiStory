@@ -5,15 +5,16 @@ import dbConnect from '@/lib/mongodb';
 import { BookModel } from '@/models';
 import {
   applyMemoryPatch,
+  diffLongTermMemory,
   getAssistantSegmentsThrough,
   normalizeLongTermMemoryState,
   parseMemoryPatchOperations,
   validateLongTermMemoryContent,
 } from '@/lib/bookMemory';
-import { fingerprintAssistantSegments } from '@/lib/bookMemoryGeneration';
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
+import { fingerprintAssistantSegments, fingerprintStoryContext } from '@/lib/bookMemoryGeneration';
+import { isMemoryProposalSource } from '@/lib/bookMutationValidation';
+import { buildBookStoryReference } from '@/lib/bookStoryContext';
+import { getMergedTemplate } from '@/lib/mergedTemplate';
 
 const revisionFilter = (baseRevision: number) => baseRevision === 0
   ? { $or: [{ 'longTermMemory.revision': 0 }, { longTermMemory: { $exists: false } }] }
@@ -72,16 +73,12 @@ async function patchHandler(
     if (!actor) return errorResponseFromMessage('Unauthorized', 401);
     const ownership = actor.filter;
 
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
     const baseRevision = body?.baseRevision;
     const operationsResult = parseMemoryPatchOperations(body?.operations);
-    const source = body?.source;
-    const validMode = isRecord(source) && ['incremental', 'full'].includes(String(source.mode));
+    const source: unknown = body?.source;
     if (!Number.isInteger(baseRevision) || baseRevision < 0 || !operationsResult.ok
-      || !validMode
-      || (source.previousThroughSegmentId !== null && typeof source.previousThroughSegmentId !== 'string')
-      || typeof source.throughSegmentId !== 'string'
-      || typeof source.fingerprint !== 'string') {
+      || !isMemoryProposalSource(source)) {
       return errorResponseFromMessage(
         operationsResult.ok ? 'Memory proposal payload is invalid.' : operationsResult.message,
         400,
@@ -93,26 +90,39 @@ async function patchHandler(
     const current = await BookModel.findOne({ bookId: id, ...ownership });
     if (!current) return errorResponseFromMessage('Book not found', 404);
     const currentMemory = normalizeLongTermMemoryState(current.longTermMemory);
-    if (currentMemory.revision !== baseRevision
-      || currentMemory.checkpoint.throughSegmentId !== source.previousThroughSegmentId) {
+    if (currentMemory.revision !== baseRevision) {
       return errorResponseFromMessage('The memory proposal is stale. Generate it again.', 409);
     }
 
-    const processedSegments = getAssistantSegmentsThrough(current.storySegments, source.throughSegmentId);
-    if (!processedSegments || fingerprintAssistantSegments(processedSegments) !== source.fingerprint) {
-      return errorResponseFromMessage('The narration analyzed by this proposal changed. Generate it again.', 409);
+    let checkpoint = currentMemory.checkpoint;
+    if (source.mode === 'prompt') {
+      if (source.contextFingerprint !== null) {
+        const template = await getMergedTemplate(current.templateId, actor);
+        if (!template || fingerprintStoryContext(buildBookStoryReference(template, current)) !== source.contextFingerprint) {
+          return errorResponseFromMessage('The story context changed. Generate the proposal again.', 409);
+        }
+      }
+    } else {
+      if (checkpoint.throughSegmentId !== source.previousThroughSegmentId) {
+        return errorResponseFromMessage('The memory proposal is stale. Generate it again.', 409);
+      }
+      const processedSegments = getAssistantSegmentsThrough(current.storySegments, source.throughSegmentId);
+      if (!processedSegments || fingerprintAssistantSegments(processedSegments) !== source.fingerprint) {
+        return errorResponseFromMessage('The narration analyzed by this proposal changed. Generate it again.', 409);
+      }
+      checkpoint = { throughSegmentId: source.throughSegmentId, fingerprint: source.fingerprint };
     }
 
     const applied = applyMemoryPatch(currentMemory.content, operationsResult.value);
     if (!applied.ok) return errorResponseFromMessage(applied.message, 400);
+    if (source.mode === 'prompt' && !diffLongTermMemory(currentMemory.content, applied.value).length) {
+      return errorResponseFromMessage('No memory values changed.', 400);
+    }
 
     const nextMemory = {
       content: applied.value,
       revision: baseRevision + 1,
-      checkpoint: {
-        throughSegmentId: source.throughSegmentId,
-        fingerprint: source.fingerprint,
-      },
+      checkpoint,
       updatedAt: new Date().toISOString(),
     };
     const updated = await BookModel.findOneAndUpdate(

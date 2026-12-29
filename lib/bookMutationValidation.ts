@@ -1,4 +1,4 @@
-import { Chapter, SegmentSummary, StorySegment } from '@/types';
+import { Chapter, MemoryProposalSource, SegmentSummary, StorySegment } from '@/types';
 import { validateLlmConfig } from '@/lib/llmSettings';
 import { isNarrationMode } from '@/lib/narrationModes';
 import _util from '@/utils/_util';
@@ -8,6 +8,23 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isNonEmptyString = (value: unknown): value is string =>
   typeof value === 'string' && value.trim().length > 0;
+
+export function isMemoryProposalSource(value: unknown): value is MemoryProposalSource {
+  if (!isRecord(value)) return false;
+  if (value.mode === 'prompt') {
+    return value.contextFingerprint === null
+      || (typeof value.contextFingerprint === 'string' && /^[a-f0-9]{64}$/.test(value.contextFingerprint));
+  }
+  return (value.mode === 'incremental' || value.mode === 'full')
+    && (value.previousThroughSegmentId === null || typeof value.previousThroughSegmentId === 'string')
+    && typeof value.throughSegmentId === 'string'
+    && typeof value.fingerprint === 'string';
+}
+
+export function parseMemoryEdit(value: unknown) {
+  if (!isRecord(value) || !isNonEmptyString(value.prompt) || typeof value.includeStoryContext !== 'boolean') return null;
+  return { prompt: value.prompt.trim(), includeStoryContext: value.includeStoryContext };
+}
 
 export function parseBookDraft(value: unknown): { draftOutline: string } | null {
   if (!isRecord(value) || typeof value.draftOutline !== 'string' || value.draftOutline.length > 65_536) return null;

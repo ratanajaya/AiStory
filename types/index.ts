@@ -70,19 +70,25 @@ export type MemoryPatchOperation =
   | { op: 'add' | 'replace'; path: string; value: JsonValue }
   | { op: 'remove'; path: string };
 
-export type MemoryProposalMode = 'incremental' | 'full';
+export type MemoryScanMode = 'incremental' | 'full';
+export type MemoryProposalMode = MemoryScanMode | 'prompt';
 
-export interface MemoryProposalSource {
-  mode: MemoryProposalMode;
+export interface MemoryScanSource {
+  mode: MemoryScanMode;
   previousThroughSegmentId: string | null;
   throughSegmentId: string;
   fingerprint: string;
 }
 
-export interface LongTermMemoryProposal {
+export type MemoryProposalSource = MemoryScanSource | {
+  mode: 'prompt';
+  contextFingerprint: string | null;
+};
+
+export interface LongTermMemoryProposal<Source extends MemoryProposalSource = MemoryProposalSource> {
   baseRevision: number;
   operations: MemoryPatchOperation[];
-  source: MemoryProposalSource;
+  source: Source;
 }
 
 export interface DebugLog {
