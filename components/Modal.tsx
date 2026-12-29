@@ -13,6 +13,7 @@ interface ModalProps {
   onCancel?: () => void;
   okText?: string;
   cancelText?: string;
+  footer?: ReactNode;
   children: ReactNode;
 }
 
@@ -34,6 +35,7 @@ export default function Modal({
   onCancel,
   okText = 'OK',
   cancelText = 'Cancel',
+  footer,
   children,
 }: ModalProps) {
   const [mountNode, setMountNode] = useState<HTMLElement | null>(null);
@@ -143,17 +145,21 @@ export default function Modal({
           </div>
         )}
         <div className="min-h-0 overflow-y-auto px-5 py-4">{children}</div>
-        {(onOk || onCancel) && (
+        {(footer || onOk || onCancel) && (
           <div className="flex shrink-0 justify-end gap-2 border-t border-border bg-card/60 px-5 py-4">
-            {onCancel && (
-              <Button variant="outline" onClick={onCancel}>
-                {cancelText}
-              </Button>
-            )}
-            {onOk && (
-              <Button variant="primary" onClick={() => void onOk()}>
-                {okText}
-              </Button>
+            {footer ?? (
+              <>
+                {onCancel && (
+                  <Button variant="outline" onClick={onCancel}>
+                    {cancelText}
+                  </Button>
+                )}
+                {onOk && (
+                  <Button variant="primary" onClick={() => void onOk()}>
+                    {okText}
+                  </Button>
+                )}
+              </>
             )}
           </div>
         )}

@@ -25,7 +25,7 @@ export default auth((req) => {
     /^\/api\/books\/[^/]+\/arc(?:\/(?:plan|commit|checkpoint|beats\/[^/]+))?$/,
     /^\/api\/templates(?:\/[^/]+(?:\/merged)?)?$/,
     /^\/api\/(?:books|templates)\/[^/]+\/status$/,
-    /^\/api\/ai(?:\/autocomplete|\/tts(?:\/models\/(?:openai|together))?|\/models\/(?:openai|together|refuseless))?$/,
+    /^\/api\/ai(?:\/template|\/autocomplete|\/tts(?:\/models\/(?:openai|together))?|\/models\/(?:openai|together|refuseless))?$/,
   ];
   const publicPages = nextUrl.pathname === '/' || /^\/templates(?:\/[^/]+)?$/.test(nextUrl.pathname) || /^\/book\/[^/]+$/.test(nextUrl.pathname);
   const isPublicRoute = publicRoutes.some((route) => route.test(nextUrl.pathname));

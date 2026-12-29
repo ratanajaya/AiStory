@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ fetcher: vi.fn(), push: vi.fn(), alert: vi.fn() }));
@@ -42,6 +42,7 @@ it('saves prompts independently while required template fields and memory are in
   const user = userEvent.setup();
   render(<TemplateForm templateId="t1" />);
   const summary = await screen.findByText('Prompt Builder');
+  expect(screen.queryByText('Generate from Idea')).toBeNull();
   expect(summary.closest('details')?.open).toBe(false);
   await user.clear(screen.getByLabelText('Story Background:'));
   const memory = screen.getByLabelText('Long-term memory:');
@@ -116,6 +117,93 @@ it('includes an edited starter outline in the pre-sign-in draft save', async () 
 const memoryContent = { schemaVersion: 1, entries: {
   mara: { category: 'character', title: 'Mara', attributes: { role: 'Captain' } },
 } };
+
+const generated = { name: 'Harbor Lights', storyBackground: 'Mara is a captain.', writingStyle: 'Present tense.' };
+
+it('starts a guest session on demand and saves only the applied fields before sign-in', async () => {
+  const user = userEvent.setup();
+  mocks.fetcher.mockImplementation(async path => {
+    if (path === '/api/viewer') return { kind: 'visitor', isAdmin: false };
+    if (path === '/api/ai/template') return { ...generated, longTermMemory: memoryContent, starterOutline: 'Mara sets sail.' };
+    return { templateId: 't1' };
+  });
+  render(<TemplateForm />);
+  fireEvent.change(screen.getByLabelText('Name:'), { target: { value: 'My title' } });
+  fireEvent.change(screen.getByLabelText('Story idea'), { target: { value: 'A captain' } });
+  await user.click(screen.getByLabelText('Generate Long-term Memory'));
+  await user.click(screen.getByLabelText('Generate Starter Outline'));
+  await user.click(screen.getByRole('button', { name: 'Generate Template' }));
+  const preview = within(await screen.findByRole('dialog', { name: 'Preview Template' }));
+  expect(mocks.fetcher.mock.calls.map(([path]) => path)).toEqual(['/api/viewer', '/api/guest/session', '/api/ai/template']);
+  expect(preview.getByText('Replaces existing content')).toBeTruthy();
+  expect(preview.getByText('Mara')).toBeTruthy();
+  expect(screen.getByLabelText<HTMLTextAreaElement>('Story Background:').value).toBe('');
+  await user.click(preview.getByRole('checkbox', { name: 'Name' }));
+  await user.click(preview.getByRole('button', { name: 'Apply Selected' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(mocks.fetcher).not.toHaveBeenCalledWith('/api/templates', expect.anything());
+  const detail = { pending: [] as Promise<unknown>[], returnTo: '' };
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('aistory:before-signin', { cancelable: true, detail }));
+    await Promise.all(detail.pending);
+  });
+  const save = mocks.fetcher.mock.calls.find(([path]) => path === '/api/templates');
+  expect(JSON.parse(save![1].body)).toMatchObject({
+    ...generated, name: 'My title', longTermMemory: { ...createEmptyLongTermMemoryState(), content: memoryContent },
+    starterOutline: 'Mara sets sail.',
+  });
+});
+
+it('regenerates from the idea alone, preserves the last preview on failure, and never autosaves', async () => {
+  const user = userEvent.setup();
+  mocks.fetcher.mockResolvedValueOnce({ kind: 'user', isAdmin: true })
+    .mockResolvedValueOnce(generated)
+    .mockRejectedValueOnce(new Error('Provider unavailable'))
+    .mockResolvedValueOnce({ ...generated, name: 'Another title' })
+    .mockResolvedValueOnce({ templateId: 't2' });
+  render(<TemplateForm />);
+  const idea = 'A shipwreck near a lighthouse, in first person.';
+  fireEvent.change(screen.getByLabelText('Story idea'), { target: { value: idea } });
+  fireEvent.change(screen.getByLabelText('Writing Style:'), { target: { value: 'Past tense.' } });
+  fireEvent.change(screen.getByLabelText('Starter Outline'), { target: { value: 'Leave port.' } });
+  await user.click(await screen.findByRole('checkbox', { name: /visible to everyone/ }));
+  await user.click(screen.getByText('Prompt Builder'));
+  fireEvent.change(screen.getByLabelText('Narration request:'), { target: { value: 'Keep {TextboxInput}' } });
+  await user.click(screen.getByRole('button', { name: 'Generate Template' }));
+  await user.click(await screen.findByRole('button', { name: 'Regenerate' }));
+  expect(await screen.findByText('Provider unavailable')).toBeTruthy();
+  expect(screen.getByText(generated.name)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Regenerate' }));
+  expect(await screen.findByText('Another title')).toBeTruthy();
+  expect(mocks.fetcher.mock.calls.slice(1).map(([path, options]) => [path, JSON.parse(options.body)]))
+    .toEqual(Array(3).fill(['/api/ai/template', { idea, includeMemory: false, includeStarterOutline: false }]));
+  await user.click(screen.getByRole('button', { name: 'Apply Selected' }));
+  expect(screen.getByLabelText<HTMLTextAreaElement>('Story idea').value).toBe(idea);
+  await user.click(screen.getByRole('button', { name: 'Create Template' }));
+  expect(JSON.parse(mocks.fetcher.mock.calls.at(-1)![1].body)).toMatchObject({
+    ...generated, name: 'Another title', starterOutline: 'Leave port.', isPublic: true,
+    promptBuilder: { narration2: 'Keep {TextboxInput}' },
+  });
+});
+
+it('ignores a canceled request even when it finishes after a new preview', async () => {
+  const user = userEvent.setup();
+  let finish!: (value: typeof generated) => void;
+  mocks.fetcher.mockResolvedValueOnce({ kind: 'guest', isAdmin: false })
+    .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce({ ...generated, name: 'Second draft' });
+  render(<TemplateForm />);
+  fireEvent.change(screen.getByLabelText('Story idea'), { target: { value: 'Sailors' } });
+  const start = screen.getByRole('button', { name: 'Generate Template' });
+  await user.click(start);
+  await user.keyboard('{Escape}');
+  expect(mocks.fetcher.mock.calls[1][1].signal.aborted).toBe(true);
+  await user.click(start);
+  await act(async () => finish(generated));
+  expect(screen.getByText('Second draft')).toBeTruthy();
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByLabelText<HTMLInputElement>('Name:').value).toBe('');
+});
 
 it('loads, edits, and clears template memory using the book content editor format', async () => {
   mocks.fetcher.mockImplementation(async (path: string) => path === '/api/viewer' ? { isAdmin: false } : {

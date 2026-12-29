@@ -60,9 +60,9 @@ it.each([
   expect(response.status).toBe(401);
 });
 
-it('lets guest autocomplete reach its handler and blocks cross-site requests', async () => {
-  const guest = await call('/api/ai/autocomplete', {}, 'POST');
+it.each(['autocomplete', 'template'])('lets guest %s reach its handler and blocks cross-site requests', async feature => {
+  const guest = await call(`/api/ai/${feature}`, {}, 'POST');
   expect(guest.headers.get('x-middleware-next')).toBe('1');
-  const rejected = await call('/api/ai/autocomplete', { 'sec-fetch-site': 'cross-site' }, 'POST');
+  const rejected = await call(`/api/ai/${feature}`, { 'sec-fetch-site': 'cross-site' }, 'POST');
   expect(rejected.status).toBe(403);
 });
