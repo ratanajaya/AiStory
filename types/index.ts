@@ -242,7 +242,8 @@ export type AiGenerationFeature =
   | 'segmentSummarizer'
   | 'chapterSummarizer'
   | 'longTermMemory'
-  | 'storyArc';
+  | 'storyArc'
+  | 'templateGenerator';
 
 export interface GenerationProfile {
   temperature: number | null;
