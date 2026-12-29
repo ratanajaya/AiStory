@@ -19,6 +19,20 @@ it('persists an updated starter outline within the actor ownership scope', async
   expect(await response.json()).toHaveProperty('starterOutline', 'Meet Mara.\nA storm arrives.');
   expect(mocks.update.mock.calls[0][0]).toEqual({ templateId: 't1', ownerEmail: 'owner@example.com' });
   expect(mocks.update.mock.calls[0][1]).not.toHaveProperty('ownerEmail');
+  expect(mocks.update.mock.calls[0][1]).not.toHaveProperty('promptBuilder');
+});
+it('updates only prompts for the owner without resetting admin visibility or template details', async () => {
+  mocks.actor.mockResolvedValue({ kind: 'user', filter: { ownerEmail: 'admin@example.com' }, isAdmin: true });
+  const save = (body: object) => PUT(new Request('http://localhost/api/templates/t1', {
+    method: 'PUT', body: JSON.stringify(body),
+  }), { params: Promise.resolve({ id: 't1' }) });
+  const promptBuilder = { narration2: 'Tell {TextboxInput}' };
+  expect((await save({ promptBuilder })).status).toBe(200);
+  expect(mocks.update.mock.calls[0][0]).toEqual({ templateId: 't1', ownerEmail: 'admin@example.com' });
+  expect(mocks.update.mock.calls[0][1]).toEqual({ promptBuilder: expect.objectContaining(promptBuilder) });
+  expect((await save({ promptBuilder, name: 'Missing required fields' })).status).toBe(400);
+  expect((await save({ promptBuilder: { narration2: false } })).status).toBe(400);
+  expect(mocks.update).toHaveBeenCalledTimes(1);
 });
 it('allows clearing the starter outline', async () => {
   const response = await update('  \n ');

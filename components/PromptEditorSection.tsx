@@ -10,7 +10,7 @@ import _util from '@/utils/_util';
 interface PromptEditorSectionProps {
   promptBuilder: PromptBuilderConfig;
   onPromptBuilderChange: (field: keyof PromptBuilderConfig, value: string) => void;
-  promptBuilderLegend?: string;
+  promptBuilderLegend?: string | null;
 }
 
 export function PromptEditorSection({
@@ -25,7 +25,7 @@ export function PromptEditorSection({
   const requestDefault = mode === 'outline' ? undefined : defaultNarrationModePrompts[requestField as keyof typeof defaultNarrationModePrompts];
   return (
     <fieldset className="mb-4 p-4 border border-border rounded bg-card/50">
-      <legend className="font-semibold text-secondary px-2">{promptBuilderLegend}</legend>
+      {promptBuilderLegend && <legend className="font-semibold text-secondary px-2">{promptBuilderLegend}</legend>}
 
       <FormField label="Narration context (shared by all writing modes):" htmlFor={`${id}-context`}>
         <Textarea
